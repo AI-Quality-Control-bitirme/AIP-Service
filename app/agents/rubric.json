@@ -1,0 +1,29 @@
+{
+  "rubric_version": "draft-0.1",
+  "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
+  "agents": {
+    "communication": {
+      "title": "Communication",
+      "criteria": [
+        {
+          "criterion_id": "COM1",
+          "name": "Greeting",
+          "definition": "The representative greets the customer and introduces the hotel and themselves.",
+          "example_fail": "Answers with just 'Alo' or 'Evet?'."
+        },
+        {
+          "criterion_id": "COM2",
+          "name": "Politeness and clarity",
+          "definition": "The representative is polite, clear and does not dismiss or interrupt the customer.",
+          "example_fail": "Short, dismissive answers such as 'Bilmiyorum, ben bakmıyorum.'"
+        },
+        {
+          "criterion_id": "COM3",
+          "name": "Closing",
+          "definition": "The representative closes the call properly: asks whether there is anything else, thanks the customer and says goodbye.",
+          "example_fail": "Ends the call with a single 'Tamam.'"
+        }
+      ]
+    }
+  }
+}
