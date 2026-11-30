@@ -1,0 +1,1 @@
+{"agent": "communication", "criteria": [{"criterion_id": "COM1", "score": 5,

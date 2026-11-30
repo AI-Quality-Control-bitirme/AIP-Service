@@ -2,12 +2,12 @@
 
 The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish hotel reservation calls after the transcript is ready. It will contain the precheck agent, the tool execution layer for the mock hotel API, the five specialist agents, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
 
-This repository is currently a **walking skeleton** (Sprint 4, SCRUM-58): a FastAPI application with environment configuration and a health check. The evaluation features are added by later cards.
+This repository is currently a **walking skeleton** (Sprint 4, SCRUM-58): a FastAPI application with environment configuration and a health check, plus the LLM provider client (SCRUM-59) the agents will use. The evaluation features are added by later cards.
 
 ## Requirements
 
 - Python 3.12
-- No external services are needed yet (no database, queue or LLM provider).
+- No external services are needed to run the tests or the service. A Gemini API key is needed only for `LLM_PROVIDER=gemini` and the integration test.
 
 ## Setup
 
@@ -54,6 +54,12 @@ Then:
 pytest
 ```
 
+The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication agent once on a synthetic sample transcript (a few thousand tokens). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
+
+```bash
+pytest -m integration
+```
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -61,8 +67,37 @@ pytest
 | `HOST` | `127.0.0.1` | Address to listen on. Use `0.0.0.0` inside a container. |
 | `PORT` | `8000` | Port to listen on (1–65535). |
 | `LOG_LEVEL` | `info` | `critical`, `error`, `warning`, `info` or `debug`. |
+| `LLM_PROVIDER` | `fake` | `fake` or `gemini`. `fake` needs no key and never calls a paid API, so a fresh checkout and CI cannot spend money by accident. Deployments set `gemini`. |
+| `GEMINI_API_KEY` | – | Secret. Required when `LLM_PROVIDER=gemini`; keep it only in `.env`. |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Model identifier sent to the provider. |
+| `LLM_TIMEOUT_S` | `30` | Seconds to wait for one response. |
+| `LLM_MAX_RETRIES` | `3` | Retries for temporary failures (timeouts, 429, 5xx), 0–3 (AC13). |
 
 Invalid values stop the service at start-up with a validation error.
+
+## LLM client
+
+`app/llm` is the single place the service talks to an LLM. Agents build a client with `build_llm_client(get_settings())` and call `await client.generate(system=..., prompt=..., json_schema=...)`. The response carries the text plus `provider`, `model`, `input_tokens`, `output_tokens`, `latency_s` and `retries`, so callers can store the model version (UC08) and log usage (AC14). Validating the content of the text is the agent's job.
+
+- **Errors:** temporary failures (timeouts, 429, 5xx) are retried with 1 s, 2 s, 4 s backoff; after the last one the client raises `LLMRetriesExhaustedError` naming the cause. Permanent failures (bad request, auth, empty answer) raise `LLMPermanentError` at once. All errors derive from `LLMError`.
+- **Logging:** one line per call with provider, model, tokens, latency and retries. Prompt text, system text and the API key are never logged (transcripts are personal data, AC15).
+- **Tests:** `app.llm.providers.fake.FakeProvider` returns preset texts or raises preset errors; use it in agent tests instead of a real provider.
+- **Import rule:** only `app/llm/providers/gemini/` may import the `google-genai` SDK. `tests/llm/test_import_boundary.py` enforces this, so another provider can be added as a new adapter without changing agent code (SoW §14).
+
+## Agents
+
+`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria in `app/agents/rubric.json` and a prompt file `app/agents/prompts/<key>.md` (plus the shared `_common_rules.md`). The communication agent (COM1 Greeting, COM2 Politeness and clarity, COM3 Closing) is the first one:
+
+```python
+agent = load_agent("communication", build_llm_client(get_settings()))
+result = await agent.evaluate(Transcript.model_validate(data))
+```
+
+- **Input:** a diarized transcript; speakers must be `representative` or `customer`, segment IDs unique.
+- **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt text, so it changes whenever the prompt changes), provider, model, tokens and the raw answer. The agent does not compute an overall score.
+- **Validation (AC07):** an answer with the wrong structure (not JSON, wrong agent, missing, extra or repeated criteria) raises `AgentOutputError` and produces no result. A single bad criterion (score outside 0–5 or not an integer, missing reason, missing or unknown evidence) is flagged: it loses its score and lists its `issues`; `result.flagged_criteria` names them.
+- **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step (`build_system`, `build_prompt` or `parse`).
+- **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, reasons and raw answers are never logged.
 
 ## Health check
 
@@ -77,9 +112,12 @@ app/
   config.py        settings from environment variables (pydantic-settings)
   main.py          FastAPI application factory
   api/health.py    GET /health
-tests/             pytest tests
+  llm/             provider-neutral LLM client, errors and fake provider
+  llm/providers/gemini/  Gemini adapter (the only user of google-genai)
+  agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
+tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 ```
 
 ## Not in this card
 
-Precheck and the mock hotel API, specialist agents, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
+Tool calling, storing usage and cost, the precheck and the mock hotel API, the other four specialist agents, the weighted overall score, coverage and the review-required flag, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
