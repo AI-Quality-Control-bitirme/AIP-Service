@@ -1,0 +1,28 @@
+{
+  "agent": "communication",
+  "criteria": [
+    {
+      "criterion_id": "COM1",
+      "score": 5,
+      "reason": "Temsilci otel adını ve kendi adını söyleyerek selamladı.",
+      "evidence_segment_ids": [
+        "S1"
+      ]
+    },
+    {
+      "criterion_id": "COM2",
+      "score": 7,
+      "reason": "Nazik ve açık konuştu, bir yerde müşterinin sözünü kesti.",
+      "evidence_segment_ids": [
+        "S2",
+        "S3"
+      ]
+    },
+    {
+      "criterion_id": "COM3",
+      "score": null,
+      "reason": "Görüşme kapanışı kayıtta yok.",
+      "evidence_segment_ids": []
+    }
+  ]
+}

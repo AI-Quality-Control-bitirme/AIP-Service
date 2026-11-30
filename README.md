@@ -54,7 +54,7 @@ Then:
 pytest
 ```
 
-The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
+The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication agent once on a synthetic sample transcript (a few thousand tokens). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
 
 ```bash
 pytest -m integration
@@ -84,6 +84,21 @@ Invalid values stop the service at start-up with a validation error.
 - **Tests:** `app.llm.providers.fake.FakeProvider` returns preset texts or raises preset errors; use it in agent tests instead of a real provider.
 - **Import rule:** only `app/llm/providers/gemini/` may import the `google-genai` SDK. `tests/llm/test_import_boundary.py` enforces this, so another provider can be added as a new adapter without changing agent code (SoW §14).
 
+## Agents
+
+`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria in `app/agents/rubric.json` and a prompt file `app/agents/prompts/<key>.md` (plus the shared `_common_rules.md`). The communication agent (COM1 Greeting, COM2 Politeness and clarity, COM3 Closing) is the first one:
+
+```python
+agent = load_agent("communication", build_llm_client(get_settings()))
+result = await agent.evaluate(Transcript.model_validate(data))
+```
+
+- **Input:** a diarized transcript; speakers must be `representative` or `customer`, segment IDs unique.
+- **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt text, so it changes whenever the prompt changes), provider, model, tokens and the raw answer. The agent does not compute an overall score.
+- **Validation (AC07):** an answer with the wrong structure (not JSON, wrong agent, missing, extra or repeated criteria) raises `AgentOutputError` and produces no result. A single bad criterion (score outside 0–5 or not an integer, missing reason, missing or unknown evidence) is flagged: it loses its score and lists its `issues`; `result.flagged_criteria` names them.
+- **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step (`build_system`, `build_prompt` or `parse`).
+- **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, reasons and raw answers are never logged.
+
 ## Health check
 
 `GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, because the service has none yet.
@@ -99,9 +114,10 @@ app/
   api/health.py    GET /health
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
-tests/             pytest tests
+  agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
+tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 ```
 
 ## Not in this card
 
-Tool calling, storing usage and cost, the precheck and the mock hotel API, specialist agents, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
+Tool calling, storing usage and cost, the precheck and the mock hotel API, the other four specialist agents, the weighted overall score, coverage and the review-required flag, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
