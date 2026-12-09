@@ -89,7 +89,8 @@ def _known_ids(value: Any, field: str, segment_ids: Set[str], flags: list[str]) 
         if isinstance(sid, str) and sid in segment_ids:
             known.append(sid)
         else:
-            flags.append(f"{field}: unknown id {sid}")
+            shown = sid if isinstance(sid, str) else "(not a string)"
+            flags.append(f"{field}: unknown id {shown}")
     return tuple(known)
 
 
@@ -103,8 +104,10 @@ def _check_product(
         mention = ""
 
     product_id = item.get("product_id")
-    if product_id is not None and product_id not in product_ids:
-        flags.append(f"{label}.product_id: unknown id {product_id}")
+    if product_id is not None and not (isinstance(product_id, str) and product_id in product_ids):
+        # A non-string value (list, dict) is never echoed and never hashed.
+        shown = product_id if isinstance(product_id, str) else "(not a string)"
+        flags.append(f"{label}.product_id: unknown id {shown}")
         product_id = None
 
     evidence = _known_ids(

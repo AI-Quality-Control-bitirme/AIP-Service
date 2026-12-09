@@ -158,3 +158,31 @@ def test_schema_is_flat_and_closed():
     assert {"type": "string", "enum": sorted(PRODUCTS)} in item["product_id"]["anyOf"]
     assert {"type": "null"} in props["call_type"]["anyOf"]
     assert {"type": "string"} in props["stay"]["properties"]["arrival_date"]["anyOf"]
+
+
+@pytest.mark.parametrize("bad", [["a"], {"a": 1}, 5])
+def test_non_string_product_id_flagged(bad):
+    products = [{"mention": "m", "product_id": bad, "evidence_segment_ids": ["S2"]}]
+    result = _validate(_output(products=products))
+    assert result.products[0].product_id is None
+    assert result.flags == ("products[0].product_id: unknown id (not a string)",)
+
+
+@pytest.mark.parametrize("bad", [["S1"], {"a": 1}, 7])
+def test_non_string_evidence_id_flagged(bad):
+    result = _validate(_output(call_type_evidence_segment_ids=["S1", bad]))
+    assert result.call_type_evidence_segment_ids == ("S1",)
+    assert result.flags == ("call_type_evidence_segment_ids: unknown id (not a string)",)
+
+
+@pytest.mark.parametrize("bad", [["booking"], {"a": 1}, 3])
+def test_non_string_call_type_flagged(bad):
+    result = _validate(_output(call_type=bad))
+    assert result.call_type is None
+    assert "call_type: unknown value" in result.flags
+
+
+def test_non_string_mention_flagged():
+    products = [{"mention": ["x"], "product_id": None, "evidence_segment_ids": ["S2"]}]
+    result = _validate(_output(products=products))
+    assert result.flags == ("products[0].mention: must be a string",)
