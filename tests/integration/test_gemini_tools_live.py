@@ -55,19 +55,21 @@ async def _run(settings: Settings, api_key: str, *, schema_in_tool_rounds: bool)
     )
 
 
-def _assert_price_found(result) -> None:
+def _assert_tool_called(result) -> None:
     assert any(r.tool == "get_product" and r.ok for r in result.records)
-    assert json.loads(result.text)["price"] == 3230
 
 
 async def test_tool_round_and_continuation(settings, api_key):
     result = await _run(settings, api_key, schema_in_tool_rounds=False)
 
-    _assert_price_found(result)
+    _assert_tool_called(result)
+    # Without a schema in tool rounds the answer may be fenced text; strict JSON is the next test's job.
+    assert "3230" in result.text
 
 
 async def test_schema_with_tools_combination(settings, api_key):
     # If Gemini rejects schema + tools, the provider's error is left visible on purpose.
     result = await _run(settings, api_key, schema_in_tool_rounds=True)
 
-    _assert_price_found(result)
+    _assert_tool_called(result)
+    assert json.loads(result.text)["price"] == 3230

@@ -112,7 +112,7 @@ Can chose B on 2026-12-09 and the runner on 2026-12-10. Checked against SCRUM-59
   3. Precheck, tests and report.
 
 ## Risks
-- **Not verified:** whether Gemini accepts a JSON schema and custom tool declarations in the same request. Google's structured-output page lists "structured outputs with tools" as a preview feature for Gemini 3 and 4 series models; it does not say whether that includes custom function declarations or Gemini 3.5 Flash-Lite (read 2026-12-10). SCRUM-28 never combined them: its precheck had a schema and no tools, its agents had tools and no schema. The piece-2 smoke test settles it before the precheck is built. Fallback: the final round sends no tool declarations, only the schema. If Gemini rejects function-call history without declarations, the final round keeps the declarations with function calling mode `NONE` and parses the JSON from text.
+- **Checked 2026-12-10 (live smoke test, gemini-3.5-flash-lite, one run):** Gemini accepted a JSON schema together with custom tool declarations and still called the tool. Without the schema in tool rounds, the final answer came as a fenced ```json block, which strict validation would reject. So the precheck passes `schema_in_tool_rounds=True`, while the runner default stays `False`. If this preview behaviour changes and Gemini returns 400: the final round sends no tool declarations, only the schema. If Gemini rejects function-call history without declarations, the final round keeps the declarations with function calling mode `NONE` and parses the JSON from text.
 - **Time:** the sprint ends 13 Dec and the card has 2 points. Piece 3's report may slip.
 - **Cost (AC14):** each tool round is an extra request; the round limit and per-round cap bound it.
 
