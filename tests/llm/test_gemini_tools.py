@@ -184,3 +184,20 @@ async def test_schema_and_tools_both_set_when_given():
     assert config.response_json_schema == schema
     assert config.response_mime_type == "application/json"
     assert len(config.tools[0].function_declarations) == 3
+
+
+async def test_same_tool_twice_without_ids_keeps_order_and_names():
+    messages = (
+        AssistantMessage(provider_state=types.Content(role="model", parts=[call_part(id=None), call_part(id=None)])),
+        ToolResultMessage(call_id=None, name="get_product", response={"n": 1}),
+        ToolResultMessage(call_id=None, name="get_product", response={"n": 2}),
+    )
+    provider, stub = make_provider(response_with([types.Part(text="done")]))
+
+    await provider.generate(request(tools=TOOLS, messages=messages))
+
+    parts = stub.kwargs["contents"][2].parts
+    assert [(p.function_response.name, p.function_response.response) for p in parts] == [
+        ("get_product", {"n": 1}),
+        ("get_product", {"n": 2}),
+    ]

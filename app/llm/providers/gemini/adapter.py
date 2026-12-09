@@ -60,7 +60,9 @@ class GeminiProvider:
     def _to_output(self, response: types.GenerateContentResponse) -> ProviderOutput:
         content = response.candidates[0].content if response.candidates else None
         parts = (content.parts or []) if content else []
-        # Read parts, not response.text: the SDK warns on text when function_call parts exist.
+        # Read parts, not response.text, so our code never triggers the SDK text warning. The SDK
+        # itself may still log it once when response_json_schema is set and the response has
+        # function_call parts (it fills `.parsed`); harmless, field names only.
         text = "".join(p.text for p in parts if p.text and not p.thought)
         tool_calls = tuple(
             ToolCall(id=p.function_call.id, name=p.function_call.name or "", args=dict(p.function_call.args or {}))

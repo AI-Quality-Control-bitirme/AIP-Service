@@ -1,7 +1,8 @@
 """Validation of the precheck LLM answer (AC07).
 
 Two levels, as in app/agents/validation.py:
-- The structure is wrong (not JSON, not an object, products or stay of the wrong type):
+- The structure is wrong (not JSON, not an object, a required top-level field missing or of
+  the wrong type):
   the whole answer is rejected with PrecheckOutputError.
 - A value is wrong (call type, product ID, evidence ID, dates): the value is cleared or
   dropped and a flag is added. Unknown extra keys are ignored.
@@ -68,14 +69,22 @@ def _check_structure(text: str) -> dict[str, Any]:
         raise PrecheckOutputError(f"malformed JSON: {exc}") from None
     if not isinstance(data, dict):
         raise PrecheckOutputError("top level must be an object")
-    products = data.get("products")
+    for key in ("call_type", "call_type_evidence_segment_ids", "products", "stay"):
+        if key not in data:
+            raise PrecheckOutputError(f"{key} is missing")
+    if not isinstance(data["call_type_evidence_segment_ids"], list):
+        raise PrecheckOutputError("call_type_evidence_segment_ids must be a list")
+    products = data["products"]
     if not isinstance(products, list):
         raise PrecheckOutputError("products must be a list")
     for i, item in enumerate(products):
         if not isinstance(item, dict):
             raise PrecheckOutputError(f"products[{i}] must be an object")
-    if not isinstance(data.get("stay"), dict):
+    if not isinstance(data["stay"], dict):
         raise PrecheckOutputError("stay must be an object")
+    for key in ("arrival_date", "departure_date"):
+        if key not in data["stay"]:
+            raise PrecheckOutputError(f"stay.{key} is missing")
     return data
 
 
@@ -104,7 +113,9 @@ def _check_product(
         mention = ""
 
     product_id = item.get("product_id")
-    if product_id is not None and not (isinstance(product_id, str) and product_id in product_ids):
+    if product_id is None:
+        flags.append(f"{label}.product_id: not matched")
+    elif not (isinstance(product_id, str) and product_id in product_ids):
         # A non-string value (list, dict) is never echoed and never hashed.
         shown = product_id if isinstance(product_id, str) else "(not a string)"
         flags.append(f"{label}.product_id: unknown id {shown}")

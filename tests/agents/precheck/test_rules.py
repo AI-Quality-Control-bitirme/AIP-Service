@@ -46,3 +46,10 @@ def test_keys_not_checked_against_rubric():
     assert "product_knowledge" in AGENT_KEYS
     rules = AgentRules.model_validate(_mapping(booking=["product_knowledge"]))
     assert rules.select_agents("booking") == ("product_knowledge",)
+
+
+def test_duplicate_agent_in_one_call_type_rejected():
+    data = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    data["agents_by_call_type"]["booking"] = ["sales", "sales"]
+    with pytest.raises(ValueError, match="duplicate agent keys for booking"):
+        AgentRules.model_validate(data)

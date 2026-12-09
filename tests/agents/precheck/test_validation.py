@@ -183,6 +183,39 @@ def test_non_string_call_type_flagged(bad):
 
 
 def test_non_string_mention_flagged():
-    products = [{"mention": ["x"], "product_id": None, "evidence_segment_ids": ["S2"]}]
+    products = [{"mention": ["x"], "product_id": "RM-DLX-SEA", "evidence_segment_ids": ["S2"]}]
     result = _validate(_output(products=products))
     assert result.flags == ("products[0].mention: must be a string",)
+
+
+def _without(key):
+    data = json.loads(_output())
+    del data[key]
+    return json.dumps(data)
+
+
+@pytest.mark.parametrize("key", ["call_type", "call_type_evidence_segment_ids", "products", "stay"])
+def test_missing_top_level_key_rejected(key):
+    with pytest.raises(PrecheckOutputError, match=key):
+        _validate(_without(key))
+
+
+def test_evidence_not_a_list_rejected():
+    with pytest.raises(PrecheckOutputError, match="call_type_evidence_segment_ids"):
+        _validate(_output(call_type_evidence_segment_ids="S1"))
+
+
+@pytest.mark.parametrize("missing", ["arrival_date", "departure_date"])
+def test_stay_missing_a_key_rejected(missing):
+    stay = {"arrival_date": "2026-11-14", "departure_date": "2026-11-17"}
+    del stay[missing]
+    with pytest.raises(PrecheckOutputError, match=missing):
+        _validate(_output(stay=stay))
+
+
+def test_null_product_id_is_flagged_and_product_kept():
+    result = _validate(
+        _output(products=[{"mention": "oda", "product_id": None, "evidence_segment_ids": ["S2"]}])
+    )
+    assert result.products[0].product_id is None
+    assert "products[0].product_id: not matched" in result.flags

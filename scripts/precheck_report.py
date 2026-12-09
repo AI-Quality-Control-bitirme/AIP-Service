@@ -6,6 +6,7 @@ calls when run with a real provider (AC14), so run it only after approval:
     LLM_PROVIDER=gemini .venv/Scripts/python scripts/precheck_report.py
 
 The report holds IDs, counts and flags only, never transcript text or raw LLM output (AC15).
+The one exception: the flag of a removed product may hold the LLM's short mention (spec decision).
 """
 
 import argparse
@@ -135,18 +136,28 @@ async def main(argv: Sequence[str] | None = None) -> int:
         print("Answer key has no entry for: " + ", ".join(absent), file=sys.stderr)
         return 1
 
+    # Parse every transcript now, so a malformed file fails before any paid call.
+    inputs: dict[str, tuple[Transcript, date]] = {}
+    for cid in CALL_IDS:
+        data = json.loads(paths[cid].read_text(encoding="utf-8"))
+        try:
+            inputs[cid] = (Transcript.model_validate(data), date.fromisoformat(data["call_date"]))
+        except (ValueError, KeyError, TypeError) as exc:
+            print(f"Invalid transcript {paths[cid]}: {type(exc).__name__}", file=sys.stderr)
+            return 1
+
     settings = Settings()
     precheck = build_precheck(build_llm_client(settings), settings)
 
     rows: list[Row] = []
     for cid in CALL_IDS:  # sequential: free-tier rate limits
-        data = json.loads(paths[cid].read_text(encoding="utf-8"))
+        transcript, call_date = inputs[cid]
         result: PrecheckResult | None = None
         error: str | None = None
         try:
             result = await precheck.run(
-                Transcript.model_validate(data),
-                call_date=date.fromisoformat(data["call_date"]),
+                transcript,
+                call_date=call_date,
                 correlation_id=f"report-{cid}",
             )
         except (AgentOutputError, LLMError) as exc:

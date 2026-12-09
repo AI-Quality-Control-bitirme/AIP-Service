@@ -12,18 +12,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_NIGHTS = 30
 _DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
+# Catalog-style ids only: free text from the LLM must never reach the hotel or the log.
+_PRODUCT_ID_PATTERN = r"^[A-Z0-9]+(-[A-Z0-9]+)*$"
 
 
 class GetProductArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    product_id: str = Field(min_length=1, description="Product id, e.g. DLX-NRF")
+    product_id: str = Field(
+        min_length=1, max_length=32, pattern=_PRODUCT_ID_PATTERN, description="Product id, e.g. DLX-NRF"
+    )
 
 
 class GetAvailabilityArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    product_id: str = Field(min_length=1)
+    product_id: str = Field(min_length=1, max_length=32, pattern=_PRODUCT_ID_PATTERN)
     arrival_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
     departure_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
 

@@ -5,6 +5,7 @@
 - catalog_version: v1
 - rules_version: v1
 - precheck_max_tool_rounds: 3
+- note: produced with precheck@112c493b3438; the prompt changed afterwards (unknown-call-date rule), not re-run.
 
 ## Per call
 

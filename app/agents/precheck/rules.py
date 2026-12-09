@@ -38,6 +38,8 @@ class AgentRules(BaseModel):
             unknown = sorted(set(agents) - set(AGENT_KEYS))
             if unknown:
                 raise ValueError(f"unknown agent keys for {call_type}: {', '.join(unknown)}")
+            if len(set(agents)) != len(agents):
+                raise ValueError(f"duplicate agent keys for {call_type}")
         return self
 
     def select_agents(self, call_type: str | None) -> tuple[str, ...]:

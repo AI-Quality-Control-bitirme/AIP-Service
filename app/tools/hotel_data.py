@@ -36,6 +36,12 @@ class ProductSummary(BaseModel):
 
 @runtime_checkable
 class HotelData(Protocol):
+    """Read-only hotel lookups.
+
+    Error contract: adapters must raise `ToolError` for unknown IDs and other expected lookup
+    failures (e.g. HTTP 404 or an invalid ID). Any other exception aborts the run.
+    """
+
     company_name: str
     catalog_version: str
 

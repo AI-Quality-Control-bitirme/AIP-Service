@@ -15,7 +15,7 @@ Call date: {{CALL_DATE}}
    - `complaint`: the customer complains about a stay or a service.
    Also give the segment_ids that show the call type (call_type_evidence_segment_ids). Use null for call_type if you cannot tell.
 2. **products**: every room / rate-plan combination that is discussed. Map each one to a product_id from the PRODUCT INDEX below. Include every rate plan the representative quotes a price or condition for, even if the customer finally chooses only one of them (example: if flexible and non-refundable prices are both quoted, list both products). Use null for product_id if you cannot match it confidently. Each product needs the segment_ids that show it (evidence_segment_ids).
-3. **stay**: arrival and departure dates in YYYY-MM-DD format. Use the call date above to resolve the year. Use null for a date that is not mentioned. For `date_change`, the stay is the new dates. If it is unclear which date range applies, use null for both dates.
+3. **stay**: arrival and departure dates in YYYY-MM-DD format. Use the call date above to resolve the year. Use null for a date that is not mentioned. For `date_change`, the stay is the new dates. If it is unclear which date range applies, use null for both dates. If the call date is unknown and a date's year is not said, use null for both stay dates.
 
 You may use the tools to check a product before mapping it.
 

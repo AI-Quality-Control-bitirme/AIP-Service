@@ -175,3 +175,14 @@ async def test_clock_is_injected(spy):
 
 def test_spy_satisfies_protocol(spy):
     assert isinstance(spy, HotelData)
+
+
+async def test_transcript_like_product_id_is_invalid_args_and_not_logged(executor, spy, caplog):
+    text = "Musteri Ayse Yilmaz 0532 111 22 33"
+    with caplog.at_level(logging.DEBUG, logger="app"):
+        record = await executor.execute("get_product", {"product_id": text}, "precheck")
+
+    assert spy.calls == []
+    assert record.error_code == "invalid_args"
+    assert record.args == {"product_id": "<redacted>"}
+    assert all("Ayse" not in r.getMessage() and "0532" not in r.getMessage() for r in caplog.records)
