@@ -11,3 +11,7 @@ class AgentConfigError(AgentError):
 
 class AgentOutputError(AgentError):
     """The LLM answer is structurally invalid, so no result is produced (AC07)."""
+
+
+class PrecheckOutputError(AgentOutputError):
+    """The precheck LLM answer is structurally invalid (AC07)."""

@@ -1,0 +1,145 @@
+"""Validation of the precheck LLM answer (AC07).
+
+Two levels, as in app/agents/validation.py:
+- The structure is wrong (not JSON, not an object, products or stay of the wrong type):
+  the whole answer is rejected with PrecheckOutputError.
+- A value is wrong (call type, product ID, evidence ID, dates): the value is cleared or
+  dropped and a flag is added. Unknown extra keys are ignored.
+
+Flags and messages name fields and IDs; they never repeat reasons or transcript text.
+A removed product's mention comes from the LLM output, not from the transcript.
+"""
+
+import json
+import re
+from collections.abc import Set
+from datetime import date
+from typing import Any
+
+from app.agents.errors import PrecheckOutputError
+from app.agents.precheck.rules import CALL_TYPES
+from app.agents.precheck.schema import PrecheckExtraction, ProductMatch, Stay
+
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def validate_extraction(
+    text: str, *, segment_ids: Set[str], product_ids: Set[str]
+) -> PrecheckExtraction:
+    """Return the checked extraction, or raise PrecheckOutputError."""
+    data = _check_structure(text)
+    flags: list[str] = []
+
+    call_type = data.get("call_type")
+    if call_type is None:
+        flags.append("call_type: not identified")
+    elif call_type not in CALL_TYPES:  # also covers non-string values
+        flags.append("call_type: unknown value")
+        call_type = None
+    call_evidence = _known_ids(
+        data.get("call_type_evidence_segment_ids"),
+        "call_type_evidence_segment_ids",
+        segment_ids,
+        flags,
+    )
+    if call_type is not None and not call_evidence:
+        flags.append("call_type: no valid evidence")
+
+    products = []
+    for i, item in enumerate(data["products"]):
+        product = _check_product(i, item, segment_ids, product_ids, flags)
+        if product is not None:
+            products.append(product)
+
+    return PrecheckExtraction(
+        call_type=call_type,
+        call_type_evidence_segment_ids=call_evidence,
+        products=tuple(products),
+        stay=_check_stay(data["stay"], flags),
+        flags=tuple(flags),
+    )
+
+
+def _check_structure(text: str) -> dict[str, Any]:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        # str(exc) is the parser message and position only, not the document.
+        raise PrecheckOutputError(f"malformed JSON: {exc}") from None
+    if not isinstance(data, dict):
+        raise PrecheckOutputError("top level must be an object")
+    products = data.get("products")
+    if not isinstance(products, list):
+        raise PrecheckOutputError("products must be a list")
+    for i, item in enumerate(products):
+        if not isinstance(item, dict):
+            raise PrecheckOutputError(f"products[{i}] must be an object")
+    if not isinstance(data.get("stay"), dict):
+        raise PrecheckOutputError("stay must be an object")
+    return data
+
+
+def _known_ids(value: Any, field: str, segment_ids: Set[str], flags: list[str]) -> tuple[str, ...]:
+    """Keep the evidence IDs that exist in the transcript; flag every other entry."""
+    if not isinstance(value, list):
+        flags.append(f"{field}: must be a list")
+        return ()
+    known = []
+    for sid in value:
+        if isinstance(sid, str) and sid in segment_ids:
+            known.append(sid)
+        else:
+            flags.append(f"{field}: unknown id {sid}")
+    return tuple(known)
+
+
+def _check_product(
+    index: int, item: dict, segment_ids: Set[str], product_ids: Set[str], flags: list[str]
+) -> ProductMatch | None:
+    label = f"products[{index}]"
+    mention = item.get("mention")
+    if not isinstance(mention, str):
+        flags.append(f"{label}.mention: must be a string")
+        mention = ""
+
+    product_id = item.get("product_id")
+    if product_id is not None and product_id not in product_ids:
+        flags.append(f"{label}.product_id: unknown id {product_id}")
+        product_id = None
+
+    evidence = _known_ids(
+        item.get("evidence_segment_ids"), f"{label}.evidence_segment_ids", segment_ids, flags
+    )
+    if not evidence:
+        flags.append(f"{label}: no valid evidence, removed (mention: {mention})")
+        return None
+    return ProductMatch(mention=mention, product_id=product_id, evidence_segment_ids=evidence)
+
+
+def _check_stay(stay: dict, flags: list[str]) -> Stay:
+    arrival = _parse_date(stay.get("arrival_date"))
+    departure = _parse_date(stay.get("departure_date"))
+    if arrival is _INVALID or departure is _INVALID:
+        flags.append("stay: date is not a valid YYYY-MM-DD, both cleared")
+    elif (arrival is None) != (departure is None):
+        flags.append("stay: only one date given, both cleared")
+    elif arrival is not None and departure <= arrival:
+        flags.append("stay: departure_date is not after arrival_date, both cleared")
+    else:
+        return Stay(arrival_date=arrival, departure_date=departure)
+    return Stay(arrival_date=None, departure_date=None)
+
+
+_INVALID = object()
+
+
+def _parse_date(value: Any) -> date | None | object:
+    """None stays None; anything that is not a real YYYY-MM-DD date is _INVALID."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _ISO_DATE.match(value):
+        return _INVALID
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return _INVALID

@@ -1,0 +1,160 @@
+import json
+from datetime import date
+
+import pytest
+
+from app.agents.errors import PrecheckOutputError
+from app.agents.precheck.schema import precheck_output_schema
+from app.agents.precheck.validation import validate_extraction
+
+SEGMENTS = {"S1", "S2", "S3"}
+PRODUCTS = {"RM-DLX-SEA", "RT-BB"}
+
+
+def _output(**override):
+    data = {
+        "call_type": "booking",
+        "call_type_evidence_segment_ids": ["S1"],
+        "products": [
+            {"mention": "deniz manzarali oda", "product_id": "RM-DLX-SEA",
+             "evidence_segment_ids": ["S2", "S3"]}
+        ],
+        "stay": {"arrival_date": "2026-11-14", "departure_date": "2026-11-17"},
+        "flags": [],
+    }
+    data.update(override)
+    return json.dumps(data)
+
+
+def _validate(text):
+    return validate_extraction(text, segment_ids=SEGMENTS, product_ids=PRODUCTS)
+
+
+def test_valid_passes_unchanged():
+    result = _validate(_output())
+    assert result.call_type == "booking"
+    assert result.call_type_evidence_segment_ids == ("S1",)
+    assert result.products[0].product_id == "RM-DLX-SEA"
+    assert result.products[0].evidence_segment_ids == ("S2", "S3")
+    assert result.stay.arrival_date == date(2026, 11, 14)
+    assert result.stay.departure_date == date(2026, 11, 17)
+    assert result.flags == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not json",
+        "[]",
+        json.dumps({"call_type": "booking", "stay": {}}),
+        _output(products={"a": 1}),
+        _output(products=["x"]),
+        _output(stay="2026-11-14"),
+    ],
+)
+def test_structural_failure_rejected(text):
+    with pytest.raises(PrecheckOutputError):
+        _validate(text)
+
+
+def test_unknown_extra_keys_ignored():
+    data = json.loads(_output())
+    data["surprise"] = 1
+    assert _validate(json.dumps(data)).flags == ()
+
+
+def test_unknown_call_type_flagged():
+    result = _validate(_output(call_type="refund"))
+    assert result.call_type is None
+    assert result.flags == ("call_type: unknown value",)
+
+
+def test_null_call_type_flagged():
+    result = _validate(_output(call_type=None, call_type_evidence_segment_ids=[]))
+    assert result.call_type is None
+    assert len(result.flags) == 1
+
+
+def test_unknown_product_id_nulled_and_flagged():
+    products = [{"mention": "m", "product_id": "XXX", "evidence_segment_ids": ["S2"]}]
+    result = _validate(_output(products=products))
+    assert result.products[0].product_id is None
+    assert result.flags == ("products[0].product_id: unknown id XXX",)
+
+
+def test_unknown_evidence_dropped_and_flagged():
+    products = [{"mention": "m", "product_id": "RT-BB", "evidence_segment_ids": ["S2", "S99"]}]
+    result = _validate(_output(products=products))
+    assert result.products[0].evidence_segment_ids == ("S2",)
+    assert result.flags == ("products[0].evidence_segment_ids: unknown id S99",)
+
+
+def test_product_without_valid_evidence_removed():
+    products = [
+        {"mention": "gizli oda", "product_id": "RT-BB", "evidence_segment_ids": ["S99"]},
+        {"mention": "ok", "product_id": "RM-DLX-SEA", "evidence_segment_ids": ["S1"]},
+    ]
+    result = _validate(_output(products=products))
+    assert [p.mention for p in result.products] == ["ok"]
+    assert "products[0]: no valid evidence, removed (mention: gizli oda)" in result.flags
+
+
+def test_call_type_without_valid_evidence_flagged():
+    result = _validate(_output(call_type_evidence_segment_ids=["S99"]))
+    assert result.call_type == "booking"
+    assert result.call_type_evidence_segment_ids == ()
+    assert "call_type: no valid evidence" in result.flags
+
+
+@pytest.mark.parametrize(
+    "stay",
+    [
+        {"arrival_date": "14.11.2026", "departure_date": "2026-11-17"},
+        {"arrival_date": "2026-02-30", "departure_date": "2026-03-02"},
+        {"arrival_date": "2026-11-17", "departure_date": "2026-11-17"},
+        {"arrival_date": "2026-11-17", "departure_date": "2026-11-14"},
+        {"arrival_date": "2026-11-14", "departure_date": None},
+        {"arrival_date": None, "departure_date": "2026-11-17"},
+    ],
+)
+def test_bad_dates_nulled_and_flagged(stay):
+    result = _validate(_output(stay=stay))
+    assert result.stay.arrival_date is None
+    assert result.stay.departure_date is None
+    assert len(result.flags) == 1
+    assert result.flags[0].startswith("stay")
+
+
+def test_both_dates_null_no_flag():
+    result = _validate(_output(stay={"arrival_date": None, "departure_date": None}))
+    assert result.flags == ()
+
+
+def test_error_message_names_no_content():
+    with pytest.raises(PrecheckOutputError) as exc:
+        _validate(_output(products=[{"mention": "SECRET-TEXT"}, 1]))
+    assert "SECRET-TEXT" not in str(exc.value)
+
+
+def test_schema_is_flat_and_closed():
+    schema = precheck_output_schema(sorted(PRODUCTS))
+    text = json.dumps(schema)
+    assert "$ref" not in text and "$defs" not in text
+    assert "additionalProperties\": true" not in text
+
+    def check(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                assert set(node["required"]) == set(node["properties"])
+            for v in node.values():
+                check(v)
+        elif isinstance(node, list):
+            for v in node:
+                check(v)
+
+    check(schema)
+    props = schema["properties"]
+    item = props["products"]["items"]["properties"]
+    assert {"type": "string", "enum": sorted(PRODUCTS)} in item["product_id"]["anyOf"]
+    assert {"type": "null"} in props["call_type"]["anyOf"]
+    assert {"type": "string"} in props["stay"]["properties"]["arrival_date"]["anyOf"]
