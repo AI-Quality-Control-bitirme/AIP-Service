@@ -1,0 +1,19 @@
+{
+  "agent": "product_knowledge",
+  "criteria": [
+    {
+      "criterion_id": "PK1",
+      "score": 2,
+      "reason": "Temsilci cumartesi gecesi için hafta içi fiyatını söyledi.",
+      "evidence_segment_ids": [
+        "S3"
+      ]
+    },
+    {
+      "criterion_id": "PK2",
+      "score": null,
+      "reason": "Görüşmede iptal veya değişiklik koşullarından söz edilmedi.",
+      "evidence_segment_ids": []
+    }
+  ]
+}
