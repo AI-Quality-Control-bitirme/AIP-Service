@@ -72,7 +72,7 @@ async def test_unknown_tool_not_dispatched(executor, spy):
     assert not record.ok
     assert record.error_code == "unknown_tool"
     assert record.tool == "<unknown>"
-    assert record.args == {"x": "<redacted>"}
+    assert record.args == {"<unknown>": "<redacted>"}  # a tool we do not know has no known arg names
     assert record.to_llm_response() == {"ok": False, "error": record.error}
 
 
@@ -212,3 +212,24 @@ async def test_transcript_like_product_id_is_invalid_args_and_not_logged(executo
     assert record.error_code == "invalid_args"
     assert record.args == {"product_id": "<redacted>"}
     assert all("Ayse" not in r.getMessage() and "0532" not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("name", ["get_product", "book_room"])
+async def test_unknown_arg_name_is_not_recorded_or_logged(executor, spy, caplog, name):
+    # An argument name the tool does not define may be transcript text the LLM produced (AC15).
+    text = "Ayse Yilmaz 0532 111 22 33"
+    with caplog.at_level(logging.DEBUG, logger="app"):
+        record = await executor.execute(name, {"product_id": "DLX-NRF", text: 1}, "precheck")
+
+    assert spy.calls == []
+    assert "Ayse" not in record.model_dump_json()
+    assert all("Ayse" not in r.getMessage() for r in caplog.records)
+    assert record.args["<unknown>"] == "<redacted>"
+
+
+async def test_reject_keeps_only_known_arg_names(executor):
+    record = executor.reject(
+        "get_product", {"product_id": "x", "Ayse Yilmaz": "y"}, "precheck", "over_round_cap", "Cap."
+    )
+
+    assert record.args == {"product_id": "<redacted>", "<unknown>": "<redacted>"}

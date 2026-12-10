@@ -4,7 +4,8 @@ Nothing reaches `HotelData` unless the tool name is allow-listed and the argumen
 validate. Every call, accepted or rejected, becomes a `ToolRecord` (the audit trail)
 and one log line. Argument values are logged only for calls that succeeded, i.e.
 values the catalog recognised; any other value may be text copied from the
-transcript, so it is never logged (AC15).
+transcript, so it is never logged (AC15). The same holds for argument names: a name
+the tool does not define is recorded and logged only as `<unknown>`.
 """
 import json
 import logging
@@ -22,6 +23,7 @@ logger = logging.getLogger("app.tools")
 ErrorCode = Literal["unknown_tool", "invalid_args", "over_round_cap", "tool_error", "internal_error"]
 _UNKNOWN_TOOL = "<unknown>"
 _REDACTED = "<redacted>"
+_UNKNOWN_ARG = "<unknown>"
 
 
 class ToolRecord(BaseModel):
@@ -45,14 +47,29 @@ class ToolRecord(BaseModel):
         return {"ok": False, "error": self.error}
 
 
-def _redact(args: Any) -> dict[str, Any]:
-    return {key: _REDACTED for key in args} if isinstance(args, dict) else {}
+def _known_args(name: str) -> frozenset[str]:
+    definition = TOOL_DEFS.get(name)
+    return frozenset(definition.args_model.model_fields) if definition else frozenset()
 
 
-def _validation_message(exc: ValidationError) -> str:
-    # include_input=False keeps the offending value out of the message.
+def _redact(name: str, args: Any) -> dict[str, Any]:
+    """Every value is redacted; a name the tool does not define becomes `<unknown>`."""
+    if not isinstance(args, dict):
+        return {}
+    known = _known_args(name)
+    return {(key if key in known else _UNKNOWN_ARG): _REDACTED for key in args}
+
+
+def _validation_message(name: str, exc: ValidationError) -> str:
+    # include_input=False keeps the offending value out of the message; unknown argument
+    # names in the location are replaced, because they may be transcript text too.
+    known = _known_args(name)
+
+    def part(p: Any) -> str:
+        return str(p) if isinstance(p, int) or p in known else _UNKNOWN_ARG
+
     return "; ".join(
-        f"{'.'.join(str(part) for part in err['loc']) or 'arguments'}: {err['msg']}"
+        f"{'.'.join(part(p) for p in err['loc']) or 'arguments'}: {err['msg']}"
         for err in exc.errors(include_input=False)
     )
 
@@ -84,7 +101,7 @@ class ToolExecutor:
         return self._add(
             caller=caller,
             tool=name if name in TOOL_DEFS else _UNKNOWN_TOOL,
-            args=_redact(args),
+            args=_redact(name, args),
             ok=False,
             error=message,
             error_code=code,
@@ -98,7 +115,7 @@ class ToolExecutor:
         try:
             validated = definition.args_model.model_validate(args)
         except ValidationError as exc:
-            return self.reject(name, args, caller, "invalid_args", _validation_message(exc))
+            return self.reject(name, args, caller, "invalid_args", _validation_message(name, exc))
 
         clean_args = validated.model_dump(mode="json")
         start = self._clock()

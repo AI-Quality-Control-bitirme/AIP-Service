@@ -2,6 +2,7 @@ import pytest
 
 from app.agents.tool_loop import MAX_CALLS_PER_ROUND, run_tool_loop
 from app.llm.client import LLMClient
+from app.llm.errors import LLMPermanentError
 from app.llm.providers.fake import FakeProvider
 from app.llm.types import ProviderOutput, ToolCall, ToolResultMessage
 from app.tools.executor import ToolExecutor
@@ -161,3 +162,25 @@ async def test_invalid_max_rounds(bad):
     with pytest.raises(ValueError):
         await run(llm, executor, max_tool_rounds=bad)
     assert provider.requests == []
+
+
+async def test_llm_error_after_a_paid_round_carries_its_usage():
+    # A later round failing must not hide the tokens the earlier rounds already cost (AC14).
+    responses = [calls_output(product_call(), input_tokens=100, output_tokens=10), LLMPermanentError("boom")]
+    provider, llm, executor = make(responses)
+
+    with pytest.raises(LLMPermanentError) as caught:
+        await run(llm, executor)
+
+    usage = caught.value.usage
+    assert (usage.requests, usage.input_tokens, usage.output_tokens) == (1, 100, 10)
+    assert usage.provider == "fake" and usage.model == "fake-model"
+
+
+async def test_llm_error_on_first_round_has_no_usage():
+    provider, llm, executor = make([LLMPermanentError("boom")])
+
+    with pytest.raises(LLMPermanentError) as caught:
+        await run(llm, executor)
+
+    assert getattr(caught.value, "usage", None) is None
