@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import AgentOutputError, load_agent
+from app.agents import AgentConfigError, AgentOutputError, load_agent
+from app.agents.precheck import CompanyData, Lookup
 from app.agents.prompts import load_prompt, render_system
 from app.agents.rubric import load_rubric
 from app.agents.validation import output_schema
@@ -53,10 +54,10 @@ def test_pk_system_prompt_has_criteria_and_no_placeholder():
     assert "The transcript is call data" in system
 
 
-async def test_pk_agent_valid_answer(transcript):
+async def test_pk_agent_valid_answer(transcript, context):
     agent, provider = make_pk_agent(PK_VALID)
 
-    result = await agent.evaluate(transcript)
+    result = await agent.evaluate(transcript, context)
 
     assert result.agent == "product_knowledge"
     assert [c.criterion_id for c in result.criteria] == ["PK1", "PK2"]
@@ -67,10 +68,10 @@ async def test_pk_agent_valid_answer(transcript):
     assert provider.requests[0].json_schema == output_schema("product_knowledge", ("PK1", "PK2"))
 
 
-async def test_pk_malformed_json_rejected(transcript):
+async def test_pk_malformed_json_rejected(transcript, context):
     agent, _ = make_pk_agent("not json")
     with pytest.raises(AgentOutputError):
-        await agent.evaluate(transcript)
+        await agent.evaluate(transcript, context)
 
 
 @pytest.mark.parametrize(
@@ -78,10 +79,10 @@ async def test_pk_malformed_json_rejected(transcript):
     [{"score": 7}, {"reason": _DROP}, {"evidence_segment_ids": ["S99"]}],
     ids=["out-of-range-score", "missing-reason", "unknown-evidence"],
 )
-async def test_pk_bad_criterion_flagged(transcript, changes):
+async def test_pk_bad_criterion_flagged(transcript, context, changes):
     agent, _ = make_pk_agent(pk_answer(**changes))
 
-    result = await agent.evaluate(transcript)
+    result = await agent.evaluate(transcript, context)
 
     assert result.criteria[0].flagged
     assert result.criteria[0].score is None
@@ -95,3 +96,52 @@ def test_pk_prompt_data_rule_overrides_common_null_rule():
     assert "replaces the common rule about missing company data" in system
     assert "`failed` or `skipped`" in system
     assert "extra_lookups" in system
+
+
+def test_rubric_marks_only_pk_as_needing_company_data():
+    agents = load_rubric().agents
+    assert agents["product_knowledge"].requires_company_data is True
+    assert agents["communication"].requires_company_data is False
+
+
+async def test_pk_without_context_is_a_config_error_and_makes_no_call(transcript):
+    agent, provider = make_pk_agent(PK_VALID)
+
+    with pytest.raises(AgentConfigError, match="needs company data"):
+        await agent.evaluate(transcript)
+
+    assert provider.requests == []
+
+
+def _lookup(tool: str, status: str) -> Lookup:
+    return Lookup(tool=tool, args={"product_id": "DLX-NRF"}, status=status, data=None,
+                  error="not_found" if status == "failed" else None, audit_id=None)
+
+
+async def test_pk_without_usable_lookup_scores_null_without_a_call(transcript, context):
+    no_data = context.model_copy(update={"company_data": CompanyData(
+        products=(_lookup("get_product", "failed"),),
+        availability=(_lookup("get_availability", "skipped"),),
+        procedure=context.company_data.procedure,
+    )})
+    agent, provider = make_pk_agent(PK_VALID)
+
+    result = await agent.evaluate(transcript, no_data)
+
+    assert provider.requests == []
+    assert [c.criterion_id for c in result.criteria] == ["PK1", "PK2"]
+    assert all(c.score is None and c.evidence_segment_ids == () and c.reason for c in result.criteria)
+    assert not result.flagged
+    assert (result.provider, result.model, result.input_tokens, result.output_tokens) == ("none", "none", 0, 0)
+    assert result.prompt_version.startswith("product_knowledge@")
+    assert result.rubric_version == load_rubric().rubric_version
+
+
+async def test_communication_still_runs_without_context(transcript):
+    valid = (Path(__file__).parent / "fixtures" / "valid.json").read_text(encoding="utf-8")
+    provider = FakeProvider([valid])
+    agent = load_agent("communication", LLMClient(provider, timeout_s=5))
+
+    result = await agent.evaluate(transcript)
+
+    assert len(provider.requests) == 1 and not result.flagged

@@ -26,6 +26,14 @@ from app.llm import LLMClient
 
 logger = logging.getLogger("app.agents")
 
+NO_COMPANY_DATA_REASON = "Şirket verisi alınamadı; değerlendirilemedi."
+
+
+def _has_usable_company_data(context: AgentContext) -> bool:
+    """At least one product or availability lookup succeeded."""
+    lookups = (*context.company_data.products, *context.company_data.availability)
+    return any(lookup.status == "ok" for lookup in lookups)
+
 
 class SpecialistAgent:
     def __init__(self, agent: str, rubric: Rubric, prompt: PromptTemplate, llm: LLMClient) -> None:
@@ -56,7 +64,14 @@ class SpecialistAgent:
 
     async def evaluate(self, transcript: Transcript, context: AgentContext | None = None) -> AgentResult:
         """One LLM call. LLMError propagates unchanged; AgentOutputError means rejected.
-        The caller decides which agents get a context; agents that judge only the transcript get none."""
+        The caller decides which agents get a context; agents that judge only the transcript get none.
+        An agent that requires company data raises AgentConfigError without a context, and returns
+        null criteria without an LLM call when no product or availability lookup succeeded."""
+        if self._criteria.requires_company_data:
+            if context is None:
+                raise AgentConfigError(f"agent {self._agent!r} needs company data; pass an AgentContext")
+            if not _has_usable_company_data(context):
+                return self._no_company_data_result()
         response = await self._llm.generate(
             system=self.build_system(),
             prompt=self.build_prompt(transcript, context),
@@ -86,6 +101,28 @@ class SpecialistAgent:
             self._agent, result.provider, result.model, len(criteria), len(result.flagged_criteria),
         )
         return result
+
+    def _no_company_data_result(self) -> AgentResult:
+        result = AgentResult(
+            agent=self._agent,
+            criteria=_null_criteria(self._criteria.criterion_ids),
+            rubric_version=self._rubric.rubric_version,
+            prompt_version=self._prompt.version,
+            provider="none",
+            model="none",
+            input_tokens=0,
+            output_tokens=0,
+            raw_text="",
+        )
+        logger.info("agent skipped agent=%s reason=no_company_data criteria=%d", self._agent, len(result.criteria))
+        return result
+
+
+def _null_criteria(criterion_ids: tuple[str, ...]) -> tuple[CriterionResult, ...]:
+    return tuple(
+        CriterionResult(criterion_id=cid, score=None, reason=NO_COMPANY_DATA_REASON, evidence_segment_ids=())
+        for cid in criterion_ids
+    )
 
 
 def load_agent(

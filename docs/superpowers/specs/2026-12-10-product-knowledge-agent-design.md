@@ -103,6 +103,12 @@ Integration test (`-m integration`, one Gemini call of a few thousand tokens):
 - The `draft-0.1` assertions in `tests/agents/test_agent.py` and `tests/agents/test_rubric.py` move to `draft-0.2`.
 - T01's stay for the integration context is 2026-11-14 to 2026-11-16 (call date 2026-11-03). The per-night weekday and weekend prices from `get_availability` make the placed PK1 error checkable.
 
+## Change after the Codex review (2026-12-10)
+The null rule for missing data was left to the prompt. Codex pointed out that the code still accepted numeric PK scores without any company data. The rubric now has `requires_company_data` (true for product knowledge):
+- No context: `AgentConfigError` before any LLM call; this is a caller bug.
+- A context whose product and availability lookups all failed or were skipped: PK1 and PK2 are null with a fixed Turkish reason, and no LLM call is made (AC14). The result has provider and model `none` and zero tokens.
+- Partial data: unchanged; the prompt rule applies, so a checkable wrong price is still caught.
+
 ## Left to the builder
 - The exact JSON layout of the company data section, within the rules above.
 - Whether `format_context` lives in `prompts.py` or `context.py`, as long as the import-direction test passes.
