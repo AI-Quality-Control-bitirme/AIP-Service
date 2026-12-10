@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from app.llm.client import LLMClient
+from app.llm.errors import LLMError
 from app.llm.types import Message, ToolResultMessage, ToolSpec
 from app.tools.executor import ToolExecutor, ToolRecord
 
@@ -79,9 +80,15 @@ async def run_tool_loop(
     for round_no in range(1, max_tool_rounds + 2):
         tools_open = round_no <= max_tool_rounds
         schema = json_schema if (not tools_open or schema_in_tool_rounds or not specs) else None
-        response = await llm.converse(
-            system, prompt, messages=messages, tools=specs, allow_tool_calls=tools_open, json_schema=schema
-        )
+        try:
+            response = await llm.converse(
+                system, prompt, messages=messages, tools=specs, allow_tool_calls=tools_open, json_schema=schema
+            )
+        except LLMError as exc:
+            if responses:
+                # The earlier rounds were paid for even though the loop failed (AC14).
+                exc.usage = _usage(responses, started, clock)
+            raise
         responses.append(response)
 
         if response.tool_calls and tools_open:
@@ -97,18 +104,25 @@ async def run_tool_loop(
             messages += [response.as_message(), *results]
             continue
 
-        usage = LoopUsage(
-            provider=response.provider,
-            model=response.model,
-            requests=len(responses),
-            input_tokens=sum(r.input_tokens for r in responses),
-            output_tokens=sum(r.output_tokens for r in responses),
-            llm_latency_s=sum(r.latency_s for r in responses),
-            retries=sum(r.retries for r in responses),
-            wall_s=max(clock() - started, 0.0),
-        )
         return ToolLoopResult(
-            text=response.text, rounds=round_no, records=executor.records[first_record:], usage=usage
+            text=response.text,
+            rounds=round_no,
+            records=executor.records[first_record:],
+            usage=_usage(responses, started, clock),
         )
 
     raise AssertionError("unreachable")  # the last round has tools closed, so it always returns
+
+
+def _usage(responses: list[Any], started: float, clock: Callable[[], float]) -> LoopUsage:
+    last = responses[-1]
+    return LoopUsage(
+        provider=last.provider,
+        model=last.model,
+        requests=len(responses),
+        input_tokens=sum(r.input_tokens for r in responses),
+        output_tokens=sum(r.output_tokens for r in responses),
+        llm_latency_s=sum(r.latency_s for r in responses),
+        retries=sum(r.retries for r in responses),
+        wall_s=max(clock() - started, 0.0),
+    )
