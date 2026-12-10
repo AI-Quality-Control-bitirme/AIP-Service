@@ -1,0 +1,25 @@
+{
+  "rubric_version": "test-uc08-0.1",
+  "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
+  "agents": {
+    "communication": {
+      "title": "Communication",
+      "criteria": [
+        {"criterion_id": "COM1", "name": "Greeting", "definition": "Greets and introduces the hotel.", "example_fail": "Answers only Alo."},
+        {"criterion_id": "COM2", "name": "Politeness and clarity", "definition": "Speaks politely and clearly.", "example_fail": "Dismissive answer."},
+        {"criterion_id": "COM3", "name": "Closing", "definition": "Closes the call appropriately.", "example_fail": "Ends abruptly."}
+      ]
+    },
+    "product_knowledge": {
+      "title": "Product Knowledge",
+      "criteria": [
+        {"criterion_id": "PK1", "name": "Product accuracy", "definition": "Describes the discussed room or rate-plan accurately.", "example_fail": "Misstates a product feature."},
+        {"criterion_id": "PK2", "name": "Price and availability accuracy", "definition": "States price and availability accurately when assessed.", "example_fail": "Quotes an unsupported price."}
+      ]
+    }
+  },
+  "scoring": {
+    "weights": {"COM1": 1.0, "COM2": 2.0, "COM3": 1.0, "PK1": 3.0, "PK2": 1.0},
+    "mandatory_criteria": ["COM1", "COM2", "COM3", "PK2"]
+  }
+}
