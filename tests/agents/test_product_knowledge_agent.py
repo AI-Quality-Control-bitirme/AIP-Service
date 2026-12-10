@@ -86,3 +86,12 @@ async def test_pk_bad_criterion_flagged(transcript, changes):
     assert result.criteria[0].flagged
     assert result.criteria[0].score is None
     assert not result.criteria[1].flagged
+
+
+def test_pk_prompt_data_rule_overrides_common_null_rule():
+    # The common rule nulls a criterion when one statement lacks data; for this agent a
+    # single unverifiable statement must not hide another statement that can be checked.
+    system = render_system(load_prompt("product_knowledge"), load_rubric().agents["product_knowledge"])
+    assert "replaces the common rule about missing company data" in system
+    assert "`failed` or `skipped`" in system
+    assert "extra_lookups" in system

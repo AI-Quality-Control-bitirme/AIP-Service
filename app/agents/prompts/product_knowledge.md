@@ -10,6 +10,7 @@ Check whether everything the representative says about prices, totals, availabil
 - A "Company data" section, when one is given: the call type, the matched products, the stay dates and the lookups the precheck made. Each lookup has a `tool`, its `args` and a `status`; only lookups with status `ok` carry `data`.
 
 ## Using the company data
+This section replaces the common rule about missing company data for this agent. One statement you cannot check never cancels a wrong price or term you can check.
 - If a statement needs company data that is missing, or whose lookup status is `failed` or `skipped`, do not judge that statement. If nothing the representative said for a criterion can be checked, score that criterion null and say so in the reason.
 - Lookups under `extra_lookups` were made for other dates or products than the final stay. Use each one only for the dates and product in its own `args`.
 
