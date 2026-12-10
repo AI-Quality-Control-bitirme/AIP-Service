@@ -1,0 +1,162 @@
+{
+  "data_version": "v1",
+  "company": {
+    "name": "Ege Mavi Otel",
+    "currency": "TRY",
+    "note": "Mock hotel for SCRUM-28 architecture validation test. Fictional data."
+  },
+  "pricing_rules": {
+    "weekend_nights": [
+      "Friday",
+      "Saturday"
+    ],
+    "price_is_per_room_per_night": true,
+    "breakfast_addon_per_person_per_night": 350
+  },
+  "room_types": {
+    "STD": {
+      "name": "Standart Oda",
+      "view": "şehir manzarası",
+      "max_guests": 2,
+      "weekday_price": 2200,
+      "weekend_price": 2600,
+      "sold_out_nights": [
+        "2026-11-21"
+      ]
+    },
+    "DLX": {
+      "name": "Deluxe Deniz Manzaralı Oda",
+      "view": "deniz manzarası",
+      "max_guests": 2,
+      "weekday_price": 3200,
+      "weekend_price": 3800,
+      "sold_out_nights": [
+        "2026-11-21",
+        "2026-11-22"
+      ]
+    },
+    "FAM": {
+      "name": "Aile Suiti",
+      "view": "bahçe manzarası",
+      "max_guests": 4,
+      "weekday_price": 4500,
+      "weekend_price": 5200,
+      "sold_out_nights": []
+    }
+  },
+  "rate_plans": {
+    "FLEX": {
+      "name": "Esnek Fiyat",
+      "discount_percent": 0,
+      "breakfast_included": false,
+      "cancellation": "Girişe 3 gün veya daha fazla varken ücretsiz iptal. Son 3 gün içinde iptalde ilk gece ücreti alınır.",
+      "modification": "Girişe 3 gün veya daha fazla varken ücretsiz tarih değişikliği (fiyat farkı uygulanır)."
+    },
+    "NRF": {
+      "name": "İadesiz Fiyat",
+      "discount_percent": 15,
+      "breakfast_included": false,
+      "cancellation": "Ücretsiz iptal yoktur. İptal edilirse ücret iadesi yapılmaz, ödenen tutarın tamamı kesilir.",
+      "modification": "Tarih değişikliği yapılamaz."
+    }
+  },
+  "products": [
+    {
+      "product_id": "STD-FLEX",
+      "room_type": "STD",
+      "rate_plan": "FLEX"
+    },
+    {
+      "product_id": "STD-NRF",
+      "room_type": "STD",
+      "rate_plan": "NRF"
+    },
+    {
+      "product_id": "DLX-FLEX",
+      "room_type": "DLX",
+      "rate_plan": "FLEX"
+    },
+    {
+      "product_id": "DLX-NRF",
+      "room_type": "DLX",
+      "rate_plan": "NRF"
+    },
+    {
+      "product_id": "FAM-FLEX",
+      "room_type": "FAM",
+      "rate_plan": "FLEX"
+    }
+  ],
+  "procedures": {
+    "enquiry": [
+      {
+        "step_id": "greet_with_hotel_and_name",
+        "description": "Otel adını ve kendi adını söyleyerek karşılamak."
+      },
+      {
+        "step_id": "give_price_and_availability",
+        "description": "Sorulan tarihler için müsaitlik ve fiyat bilgisini vermek."
+      }
+    ],
+    "booking": [
+      {
+        "step_id": "greet_with_hotel_and_name",
+        "description": "Otel adını ve kendi adını söyleyerek karşılamak."
+      },
+      {
+        "step_id": "collect_guest_name_and_phone",
+        "description": "Misafirin adını soyadını ve telefon numarasını almak."
+      },
+      {
+        "step_id": "state_cancellation_policy",
+        "description": "Rezervasyonu onaylamadan önce seçilen fiyat planının iptal ve değişiklik koşullarını müşteriye açıkça söylemek."
+      },
+      {
+        "step_id": "read_back_summary_and_reference",
+        "description": "Tarih, oda, fiyat planı ve kişi sayısını özetlemek ve rezervasyon numarası vermek."
+      }
+    ],
+    "date_change": [
+      {
+        "step_id": "verify_reservation_number_and_name",
+        "description": "İşlemden önce rezervasyon numarasını ve misafir adını doğrulamak."
+      },
+      {
+        "step_id": "explain_price_difference_or_fee",
+        "description": "Fiyat farkını veya değişiklik koşulunu açıklamak."
+      },
+      {
+        "step_id": "confirm_new_dates_and_reference",
+        "description": "Yeni tarihleri teyit etmek ve referans numarası vermek."
+      }
+    ],
+    "cancellation": [
+      {
+        "step_id": "verify_reservation_number_and_name",
+        "description": "İşlemden önce rezervasyon numarasını ve misafir adını doğrulamak."
+      },
+      {
+        "step_id": "explain_cancellation_fee",
+        "description": "Fiyat planına göre iptal ücretini veya iade durumunu doğru açıklamak."
+      },
+      {
+        "step_id": "confirm_cancellation_and_reference",
+        "description": "İptali teyit etmek ve iptal numarası vermek."
+      }
+    ],
+    "complaint": [
+      {
+        "step_id": "verify_reservation_number_and_name",
+        "description": "Rezervasyon numarasını ve misafir adını doğrulamak."
+      },
+      {
+        "step_id": "acknowledge_and_apologize",
+        "description": "Şikayeti dinlediğini göstermek ve özür dilemek."
+      },
+      {
+        "step_id": "give_next_step_and_timeframe",
+        "description": "Somut bir sonraki adım ve zaman bilgisi vermek."
+      }
+    ]
+  }
+}

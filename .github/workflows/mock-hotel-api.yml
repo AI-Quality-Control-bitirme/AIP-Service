@@ -1,0 +1,41 @@
+name: Mock Hotel API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mock_hotel_api/**"
+      - ".github/workflows/mock-hotel-api.yml"
+  pull_request:
+    paths:
+      - "mock_hotel_api/**"
+      - ".github/workflows/mock-hotel-api.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mock_hotel_api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: pytest
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t mock-hotel-api mock_hotel_api
+      - run: docker run -d --name mock-hotel-api -p 8003:8003 mock-hotel-api
+      - name: /health returns ok
+        run: |
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8003/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs mock-hotel-api
+          exit 1

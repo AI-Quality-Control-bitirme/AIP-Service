@@ -103,6 +103,10 @@ result = await agent.evaluate(Transcript.model_validate(data))
 
 `GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, because the service has none yet.
 
+## Mock Hotel API
+
+`mock_hotel_api/` is a separate application in this repository (SCRUM-77): the read-only REST API of the fictional hotel that the agents check facts against. It has its own dependencies, tests, container and CI workflow and imports nothing from `app/`. See [`mock_hotel_api/README.md`](mock_hotel_api/README.md).
+
 ## Project layout
 
 ```
@@ -116,6 +120,7 @@ app/
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
   agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
 tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
+mock_hotel_api/    Mock Hotel API, a separate application (see its README)
 ```
 
 ## Not in this card

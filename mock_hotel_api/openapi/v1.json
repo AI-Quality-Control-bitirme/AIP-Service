@@ -1,0 +1,528 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Mock Hotel API",
+    "description": "Read-only data of a fictional hotel company for the AI Evaluation Service. It never creates or changes bookings. Every response contains `data_version`.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health",
+        "description": "Report that the process is up and which data version it serves.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "get_product",
+        "description": "Room type and rate plan of a product: prices, breakfast, cancellation and modification terms.",
+        "operationId": "get_product_v1_products__product_id__get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Product"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown product ID or call type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/products/{product_id}/availability": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "get_availability",
+        "description": "Availability and price of each night; Friday and Saturday nights use the weekend price.",
+        "operationId": "get_availability_v1_products__product_id__availability_get",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Product Id"
+            }
+          },
+          {
+            "name": "arrival_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First night, YYYY-MM-DD.",
+              "title": "Arrival Date"
+            },
+            "description": "First night, YYYY-MM-DD."
+          },
+          {
+            "name": "departure_date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Day of departure (exclusive), YYYY-MM-DD.",
+              "title": "Departure Date"
+            },
+            "description": "Day of departure (exclusive), YYYY-MM-DD."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Availability"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown product ID or call type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/procedures/{call_type}": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "get_procedure",
+        "description": "Mandatory procedure steps for a call type (enquiry, booking, date_change, cancellation, complaint).",
+        "operationId": "get_procedure_v1_procedures__call_type__get",
+        "parameters": [
+          {
+            "name": "call_type",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Call Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Procedure"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown product ID or call type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Availability": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "title": "Product Id"
+          },
+          "arrival_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Arrival Date"
+          },
+          "departure_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Departure Date"
+          },
+          "nights": {
+            "items": {
+              "$ref": "#/components/schemas/Night"
+            },
+            "type": "array",
+            "title": "Nights",
+            "description": "One entry per night, from arrival (inclusive) to departure (exclusive)."
+          },
+          "all_nights_available": {
+            "type": "boolean",
+            "title": "All Nights Available"
+          },
+          "total_price_one_room": {
+            "type": "integer",
+            "title": "Total Price One Room"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "product_id",
+          "arrival_date",
+          "departure_date",
+          "nights",
+          "all_nights_available",
+          "total_price_one_room",
+          "currency"
+        ],
+        "title": "Availability"
+      },
+      "Error": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Detail",
+            "description": "A message, or the list of validation errors for invalid input (422)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "detail"
+        ],
+        "title": "Error"
+      },
+      "Health": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "examples": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "title": "Service"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "status",
+          "service",
+          "version"
+        ],
+        "title": "Health"
+      },
+      "Night": {
+        "properties": {
+          "night_of": {
+            "type": "string",
+            "format": "date",
+            "title": "Night Of"
+          },
+          "weekday": {
+            "type": "string",
+            "title": "Weekday"
+          },
+          "weekend": {
+            "type": "boolean",
+            "title": "Weekend"
+          },
+          "price": {
+            "type": "integer",
+            "title": "Price"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "night_of",
+          "weekday",
+          "weekend",
+          "price",
+          "available"
+        ],
+        "title": "Night"
+      },
+      "Procedure": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "call_type": {
+            "type": "string",
+            "title": "Call Type"
+          },
+          "required_steps": {
+            "items": {
+              "$ref": "#/components/schemas/ProcedureStep"
+            },
+            "type": "array",
+            "title": "Required Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "call_type",
+          "required_steps"
+        ],
+        "title": "Procedure"
+      },
+      "ProcedureStep": {
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "title": "Step Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_id",
+          "description"
+        ],
+        "title": "ProcedureStep"
+      },
+      "Product": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "title": "Product Id",
+            "examples": [
+              "DLX-NRF"
+            ]
+          },
+          "room_type": {
+            "type": "string",
+            "title": "Room Type"
+          },
+          "room_name": {
+            "type": "string",
+            "title": "Room Name"
+          },
+          "view": {
+            "type": "string",
+            "title": "View"
+          },
+          "max_guests": {
+            "type": "integer",
+            "title": "Max Guests"
+          },
+          "rate_plan": {
+            "type": "string",
+            "title": "Rate Plan"
+          },
+          "rate_plan_name": {
+            "type": "string",
+            "title": "Rate Plan Name"
+          },
+          "weekday_price_per_night": {
+            "type": "integer",
+            "title": "Weekday Price Per Night",
+            "description": "Price for one room, rate plan discount applied."
+          },
+          "weekend_price_per_night": {
+            "type": "integer",
+            "title": "Weekend Price Per Night",
+            "description": "Price for one room, rate plan discount applied."
+          },
+          "weekend_nights": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Weekend Nights"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "breakfast_included": {
+            "type": "boolean",
+            "title": "Breakfast Included"
+          },
+          "breakfast_addon_per_person_per_night": {
+            "type": "integer",
+            "title": "Breakfast Addon Per Person Per Night"
+          },
+          "cancellation": {
+            "type": "string",
+            "title": "Cancellation"
+          },
+          "modification": {
+            "type": "string",
+            "title": "Modification"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "product_id",
+          "room_type",
+          "room_name",
+          "view",
+          "max_guests",
+          "rate_plan",
+          "rate_plan_name",
+          "weekday_price_per_night",
+          "weekend_price_per_night",
+          "weekend_nights",
+          "currency",
+          "breakfast_included",
+          "breakfast_addon_per_person_per_night",
+          "cancellation",
+          "modification"
+        ],
+        "title": "Product"
+      }
+    }
+  }
+}
