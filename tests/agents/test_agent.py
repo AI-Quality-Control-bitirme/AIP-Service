@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import AgentConfigError, AgentOutputError, load_agent
-from app.agents.prompts import format_context, format_transcript
+from app.agents import AgentConfigError, AgentOutputError, SpecialistAgent, load_agent
+from app.agents.prompts import format_context, format_transcript, load_prompt
+from app.agents.rubric import load_rubric
 from app.agents.validation import output_schema
 from app.llm import LLMClient, LLMPermanentError, ProviderOutput
 from app.llm.providers.fake import FakeProvider
@@ -133,3 +134,17 @@ async def test_rejection_log_has_no_model_text(transcript, caplog):
         await agent.evaluate(transcript)
 
     assert "Selin" not in caplog.text and "0532" not in caplog.text
+
+
+async def test_subclass_with_one_argument_build_prompt_still_works_without_context(transcript):
+    # The SCRUM-60 README told subclasses to override build_prompt(transcript).
+    class OneArgAgent(SpecialistAgent):
+        def build_prompt(self, transcript):
+            return "custom " + format_transcript(transcript)
+
+    agent, provider = make_agent(VALID)
+    custom = OneArgAgent(agent.agent, load_rubric(), load_prompt("communication"), agent._llm)
+
+    await custom.evaluate(transcript)
+
+    assert provider.requests[0].prompt.startswith("custom ")

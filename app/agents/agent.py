@@ -78,7 +78,8 @@ class SpecialistAgent:
                 return self._no_company_data_result()
         response = await self._llm.generate(
             system=self.build_system(),
-            prompt=self.build_prompt(transcript, context),
+            # Without a context, keep the one-argument call that SCRUM-60 overrides were written for.
+            prompt=self.build_prompt(transcript) if context is None else self.build_prompt(transcript, context),
             json_schema=output_schema(self._agent, self._criteria.criterion_ids),
         )
         try:
