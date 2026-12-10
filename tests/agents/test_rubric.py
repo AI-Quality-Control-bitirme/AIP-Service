@@ -17,7 +17,7 @@ def write_rubric(tmp_path, criteria):
 
 def test_default_rubric_has_communication_criteria():
     rubric = load_rubric()
-    assert rubric.rubric_version == "draft-0.1"
+    assert rubric.rubric_version == "draft-0.2"
     assert rubric.agents["communication"].criterion_ids == ("COM1", "COM2", "COM3")
     assert rubric.agents["communication"].criteria[0].name == "Greeting"
 

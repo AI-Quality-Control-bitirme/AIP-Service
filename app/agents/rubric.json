@@ -1,5 +1,5 @@
 {
-  "rubric_version": "draft-0.1",
+  "rubric_version": "draft-0.2",
   "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
   "agents": {
     "communication": {
@@ -22,6 +22,23 @@
           "name": "Closing",
           "definition": "The representative closes the call properly: asks whether there is anything else, thanks the customer and says goodbye.",
           "example_fail": "Ends the call with a single 'Tamam.'"
+        }
+      ]
+    },
+    "product_knowledge": {
+      "title": "Product knowledge",
+      "criteria": [
+        {
+          "criterion_id": "PK1",
+          "name": "Price and availability",
+          "definition": "Prices, totals and availability stated by the representative match the company data for the requested dates and product.",
+          "example_fail": "Quotes the weekday price for a Saturday night."
+        },
+        {
+          "criterion_id": "PK2",
+          "name": "Rate plan terms",
+          "definition": "Room features, breakfast, cancellation and modification terms stated by the representative match the company data for the product.",
+          "example_fail": "Says a non-refundable booking can be cancelled for free."
         }
       ]
     }

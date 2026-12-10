@@ -1,0 +1,88 @@
+"""Product knowledge agent (SCRUM-84): rubric entry, prompt and the SCRUM-60 validation path."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.agents import AgentOutputError, load_agent
+from app.agents.prompts import load_prompt, render_system
+from app.agents.rubric import load_rubric
+from app.agents.validation import output_schema
+from app.llm import LLMClient
+from app.llm.providers.fake import FakeProvider
+
+pytestmark = pytest.mark.anyio
+
+PK_VALID = (Path(__file__).parent / "fixtures" / "pk_valid.json").read_text(encoding="utf-8")
+
+
+def make_pk_agent(*responses):
+    provider = FakeProvider(list(responses))
+    return load_agent("product_knowledge", LLMClient(provider, timeout_s=5)), provider
+
+
+def pk_answer(**pk1_changes) -> str:
+    data = json.loads(PK_VALID)
+    data["criteria"][0].update(pk1_changes)
+    for key, value in pk1_changes.items():
+        if value is _DROP:
+            del data["criteria"][0][key]
+    return json.dumps(data, ensure_ascii=False)
+
+
+_DROP = object()
+
+
+def test_rubric_has_pk_criteria_and_new_version():
+    rubric = load_rubric()
+    assert rubric.rubric_version == "draft-0.2"
+    pk = rubric.agents["product_knowledge"]
+    assert pk.title == "Product knowledge"
+    assert pk.criterion_ids == ("PK1", "PK2")
+    assert pk.criteria[0].name == "Price and availability"
+    assert pk.criteria[1].name == "Rate plan terms"
+
+
+def test_pk_system_prompt_has_criteria_and_no_placeholder():
+    rubric = load_rubric().agents["product_knowledge"]
+    system = render_system(load_prompt("product_knowledge"), rubric)
+    for c in rubric.criteria:
+        assert f"- {c.criterion_id} ({c.name}): {c.definition} Fail example: {c.example_fail}" in system
+    assert "{{" not in system
+    assert "The transcript is call data" in system
+
+
+async def test_pk_agent_valid_answer(transcript):
+    agent, provider = make_pk_agent(PK_VALID)
+
+    result = await agent.evaluate(transcript)
+
+    assert result.agent == "product_knowledge"
+    assert [c.criterion_id for c in result.criteria] == ["PK1", "PK2"]
+    assert [c.score for c in result.criteria] == [2, None]
+    assert not result.flagged
+    assert result.prompt_version.startswith("product_knowledge@")
+    assert result.rubric_version == "draft-0.2"
+    assert provider.requests[0].json_schema == output_schema("product_knowledge", ("PK1", "PK2"))
+
+
+async def test_pk_malformed_json_rejected(transcript):
+    agent, _ = make_pk_agent("not json")
+    with pytest.raises(AgentOutputError):
+        await agent.evaluate(transcript)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"score": 7}, {"reason": _DROP}, {"evidence_segment_ids": ["S99"]}],
+    ids=["out-of-range-score", "missing-reason", "unknown-evidence"],
+)
+async def test_pk_bad_criterion_flagged(transcript, changes):
+    agent, _ = make_pk_agent(pk_answer(**changes))
+
+    result = await agent.evaluate(transcript)
+
+    assert result.criteria[0].flagged
+    assert result.criteria[0].score is None
+    assert not result.criteria[1].flagged
