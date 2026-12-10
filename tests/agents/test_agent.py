@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.agents import AgentConfigError, AgentOutputError, load_agent
-from app.agents.prompts import format_transcript
+from app.agents.prompts import format_context, format_transcript
 from app.agents.validation import output_schema
 from app.llm import LLMClient, LLMPermanentError, ProviderOutput
 from app.llm.providers.fake import FakeProvider
@@ -99,3 +99,25 @@ async def test_llm_errors_propagate(transcript):
 async def test_unknown_agent_key_is_a_config_error():
     with pytest.raises(AgentConfigError, match="rubric has no agent 'sales'"):
         load_agent("sales", LLMClient(FakeProvider(), timeout_s=5))
+
+
+async def test_context_goes_to_user_prompt_only(transcript, context):
+    agent, provider = make_agent(VALID, VALID)
+
+    plain = await agent.evaluate(transcript)
+    with_ctx = await agent.evaluate(transcript, context)
+
+    first, second = provider.requests
+    assert first.prompt == format_transcript(transcript)
+    assert second.prompt == format_context(context) + "\n\n## Transcript\n" + format_transcript(transcript)
+    assert first.system == second.system
+    assert plain.prompt_version == with_ctx.prompt_version
+
+
+async def test_context_not_logged(transcript, context, caplog):
+    agent, _ = make_agent(VALID)
+    caplog.set_level(logging.DEBUG)
+
+    await agent.evaluate(transcript, context)
+
+    assert "Deniz Manzaral" not in caplog.text and "3230" not in caplog.text and "iadesiz" not in caplog.text

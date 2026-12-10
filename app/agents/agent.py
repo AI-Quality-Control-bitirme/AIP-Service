@@ -8,8 +8,16 @@ later needs its own code logic can subclass this class and override one step.
 import logging
 from pathlib import Path
 
+from app.agents.context import AgentContext
 from app.agents.errors import AgentConfigError, AgentOutputError
-from app.agents.prompts import PROMPTS_DIR, PromptTemplate, format_transcript, load_prompt, render_system
+from app.agents.prompts import (
+    PROMPTS_DIR,
+    PromptTemplate,
+    format_context,
+    format_transcript,
+    load_prompt,
+    render_system,
+)
 from app.agents.result import AgentResult, CriterionResult
 from app.agents.rubric import Rubric, load_rubric
 from app.agents.transcript import Transcript
@@ -36,17 +44,22 @@ class SpecialistAgent:
     def build_system(self) -> str:
         return render_system(self._prompt, self._criteria)
 
-    def build_prompt(self, transcript: Transcript) -> str:
-        return format_transcript(transcript)
+    def build_prompt(self, transcript: Transcript, context: AgentContext | None = None) -> str:
+        """The user prompt: the transcript, after the company data section when a context is given.
+        The context never goes into the system prompt, so the prompt version does not depend on it."""
+        if context is None:
+            return format_transcript(transcript)
+        return format_context(context) + "\n\n## Transcript\n" + format_transcript(transcript)
 
     def parse(self, text: str, transcript: Transcript) -> tuple[CriterionResult, ...]:
         return validate_output(text, self._agent, self._criteria.criterion_ids, transcript.segment_ids)
 
-    async def evaluate(self, transcript: Transcript) -> AgentResult:
-        """One LLM call. LLMError propagates unchanged; AgentOutputError means rejected."""
+    async def evaluate(self, transcript: Transcript, context: AgentContext | None = None) -> AgentResult:
+        """One LLM call. LLMError propagates unchanged; AgentOutputError means rejected.
+        The caller decides which agents get a context; agents that judge only the transcript get none."""
         response = await self._llm.generate(
             system=self.build_system(),
-            prompt=self.build_prompt(transcript),
+            prompt=self.build_prompt(transcript, context),
             json_schema=output_schema(self._agent, self._criteria.criterion_ids),
         )
         try:
