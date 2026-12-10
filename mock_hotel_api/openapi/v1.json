@@ -28,6 +28,48 @@
         }
       }
     },
+    "/v1/products": {
+      "get": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "list_products",
+        "description": "All catalog products, so the precheck can map the rooms and rate plans discussed to product IDs.",
+        "operationId": "list_products_v1_products_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown product ID or call type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/products/{product_id}": {
       "get": {
         "tags": [
@@ -522,6 +564,83 @@
           "modification"
         ],
         "title": "Product"
+      },
+      "ProductList": {
+        "properties": {
+          "data_version": {
+            "type": "string",
+            "title": "Data Version",
+            "description": "Version of the seeded hotel data the answer was read from.",
+            "examples": [
+              "v1"
+            ]
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            },
+            "type": "array",
+            "title": "Products",
+            "description": "Every product of the catalog, in seed order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "data_version",
+          "products"
+        ],
+        "title": "ProductList"
+      },
+      "ProductSummary": {
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "title": "Product Id",
+            "description": "Use with get_product and get_availability.",
+            "examples": [
+              "DLX-NRF"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "Deluxe Deniz Manzaralı Oda - İadesiz Fiyat"
+            ]
+          },
+          "room_type": {
+            "type": "string",
+            "title": "Room Type",
+            "examples": [
+              "DLX"
+            ]
+          },
+          "room_name": {
+            "type": "string",
+            "title": "Room Name"
+          },
+          "rate_plan": {
+            "type": "string",
+            "title": "Rate Plan",
+            "examples": [
+              "NRF"
+            ]
+          },
+          "rate_plan_name": {
+            "type": "string",
+            "title": "Rate Plan Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "product_id",
+          "name",
+          "room_type",
+          "room_name",
+          "rate_plan",
+          "rate_plan_name"
+        ],
+        "title": "ProductSummary"
       }
     }
   }

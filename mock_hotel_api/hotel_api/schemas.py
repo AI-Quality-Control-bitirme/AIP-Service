@@ -12,6 +12,19 @@ class Versioned(BaseModel):
     data_version: str = DATA_VERSION
 
 
+class ProductSummary(BaseModel):
+    product_id: str = Field(examples=["DLX-NRF"], description="Use with get_product and get_availability.")
+    name: str = Field(examples=["Deluxe Deniz Manzaralı Oda - İadesiz Fiyat"])
+    room_type: str = Field(examples=["DLX"])
+    room_name: str
+    rate_plan: str = Field(examples=["NRF"])
+    rate_plan_name: str
+
+
+class ProductList(Versioned):
+    products: list[ProductSummary] = Field(description="Every product of the catalog, in seed order.")
+
+
 class Product(Versioned):
     product_id: str = Field(examples=["DLX-NRF"])
     room_type: str

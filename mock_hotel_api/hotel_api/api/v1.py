@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from hotel_api.api.deps import get_catalog
 from hotel_api.catalog import Catalog, NotFoundError
-from hotel_api.schemas import Availability, Error, Procedure, Product
+from hotel_api.schemas import Availability, Error, Procedure, Product, ProductList
 
 MAX_NIGHTS = 30
 
@@ -27,6 +27,12 @@ def _versioned(catalog: Catalog, body: dict[str, Any]) -> dict[str, Any]:
 
 def _not_found(exc: NotFoundError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.get("/products", response_model=ProductList, summary="list_products")
+def list_products(catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    """All catalog products, so the precheck can map the rooms and rate plans discussed to product IDs."""
+    return _versioned(catalog, {"products": catalog.list_products()})
 
 
 @router.get("/products/{product_id}", response_model=Product, summary="get_product")

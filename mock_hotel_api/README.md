@@ -47,13 +47,14 @@ The image runs as a non-root user and has a `HEALTHCHECK` on `/health`.
 
 The contract is committed in [`openapi/v1.json`](openapi/v1.json). There are only `GET` endpoints.
 
-| SoW operation | Request | Returns |
+| Operation | Request | Returns |
 |---|---|---|
+| `list_products` | `GET /v1/products` | `{"data_version": "v1", "products": [...]}`: every product with `product_id`, `name`, `room_type`, `room_name`, `rate_plan` and `rate_plan_name`, in seed order. The precheck uses it to map what was discussed to product IDs (SCRUM-90). An empty catalog returns an empty list. |
 | `get_product` | `GET /v1/products/{product_id}` | Room type, rate plan, weekday / weekend price per night (rate plan discount applied), breakfast, cancellation and modification terms. |
 | `get_availability` | `GET /v1/products/{product_id}/availability?arrival_date=YYYY-MM-DD&departure_date=YYYY-MM-DD` | One entry per night from arrival (inclusive) to departure (exclusive): weekday, weekend flag, price, availability; plus the total for one room. Friday and Saturday nights use the weekend price; sold-out nights have `available: false`. |
 | `get_procedure` | `GET /v1/procedures/{call_type}` | Mandatory steps for `enquiry`, `booking`, `date_change`, `cancellation` or `complaint`. |
 
-The response fields are the same as `FixtureHotelData` in `app/tools/hotel_data.py` (SCRUM-76) plus `data_version`, so the precheck's fixture can be replaced by an HTTP client without changing its callers.
+`get_product`, `get_availability` and `get_procedure` are the three SoW operations. `list_products` is the list endpoint the precheck needs (SCRUM-77 open question #2). The response fields are the same as `FixtureHotelData` in `app/tools/hotel_data.py` (SCRUM-76) plus `data_version`, so the precheck's fixture can be replaced by an HTTP client without changing its callers; see [`docs/mock-hotel-api-for-precheck.md`](../docs/mock-hotel-api-for-precheck.md).
 
 **Data version.** Every response, including errors and `/health`, contains `data_version` (now `v1`), so an evaluation can be traced to the data it was checked against.
 
@@ -85,7 +86,7 @@ If the seed file is missing or malformed, the service stops at start-up with a `
 pytest
 ```
 
-The tests cover every endpoint and its errors, the data version in every response, that there are no write endpoints, and that `openapi/v1.json` matches the code. After changing an endpoint or a response model, regenerate the contract and commit it:
+The tests cover every endpoint and its errors, that the listed product IDs are exactly the frozen five, the data version in every response, that there are no write endpoints, and that `openapi/v1.json` matches the code. After changing an endpoint or a response model, regenerate the contract and commit it:
 
 ```bash
 python -m hotel_api.export_openapi

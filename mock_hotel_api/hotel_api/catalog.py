@@ -59,6 +59,22 @@ class Catalog:
         plan = self._data["rate_plans"][product["rate_plan"]]
         return product, room, plan
 
+    def list_products(self) -> list[dict[str, Any]]:
+        summaries = []
+        for product_id, product in self._products.items():
+            _, room, plan = self._lookup(product_id)
+            summaries.append(
+                {
+                    "product_id": product_id,
+                    "name": f"{room['name']} - {plan['name']}",
+                    "room_type": product["room_type"],
+                    "room_name": room["name"],
+                    "rate_plan": product["rate_plan"],
+                    "rate_plan_name": plan["name"],
+                }
+            )
+        return summaries
+
     def get_product(self, product_id: str) -> dict[str, Any]:
         product, room, plan = self._lookup(product_id)
         factor = 1 - plan["discount_percent"] / 100

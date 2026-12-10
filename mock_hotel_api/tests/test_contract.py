@@ -27,6 +27,7 @@ def test_write_requests_are_rejected(client):
     "path",
     [
         "/health",
+        "/v1/products",
         "/v1/products/STD-FLEX",
         "/v1/products/STD-FLEX/availability?arrival_date=2026-12-10&departure_date=2026-12-11",
         "/v1/procedures/enquiry",
