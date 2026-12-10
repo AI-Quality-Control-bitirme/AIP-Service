@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     llm_timeout_s: float = Field(default=30, gt=0)
     llm_max_retries: int = Field(default=3, ge=0, le=3)
 
+    # Precheck (app/agents/precheck): rounds in which the LLM may call hotel tools.
+    precheck_max_tool_rounds: int = Field(default=3, ge=0, le=3)
+
     @field_validator("log_level", "llm_provider", mode="before")
     @classmethod
     def _lowercase(cls, value: object) -> object:
