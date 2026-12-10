@@ -79,14 +79,14 @@ def test_unknown_product_id_nulled_and_flagged():
     products = [{"mention": "m", "product_id": "XXX", "evidence_segment_ids": ["S2"]}]
     result = _validate(_output(products=products))
     assert result.products[0].product_id is None
-    assert result.flags == ("products[0].product_id: unknown id XXX",)
+    assert result.flags == ("products[0].product_id: unknown id",)
 
 
 def test_unknown_evidence_dropped_and_flagged():
     products = [{"mention": "m", "product_id": "RT-BB", "evidence_segment_ids": ["S2", "S99"]}]
     result = _validate(_output(products=products))
     assert result.products[0].evidence_segment_ids == ("S2",)
-    assert result.flags == ("products[0].evidence_segment_ids: unknown id S99",)
+    assert result.flags == ("products[0].evidence_segment_ids: unknown id",)
 
 
 def test_product_without_valid_evidence_removed():
@@ -165,21 +165,33 @@ def test_non_string_product_id_flagged(bad):
     products = [{"mention": "m", "product_id": bad, "evidence_segment_ids": ["S2"]}]
     result = _validate(_output(products=products))
     assert result.products[0].product_id is None
-    assert result.flags == ("products[0].product_id: unknown id (not a string)",)
+    assert result.flags == ("products[0].product_id: unknown id",)
 
 
 @pytest.mark.parametrize("bad", [["S1"], {"a": 1}, 7])
 def test_non_string_evidence_id_flagged(bad):
     result = _validate(_output(call_type_evidence_segment_ids=["S1", bad]))
     assert result.call_type_evidence_segment_ids == ("S1",)
-    assert result.flags == ("call_type_evidence_segment_ids: unknown id (not a string)",)
+    assert result.flags == ("call_type_evidence_segment_ids: unknown id",)
 
 
-@pytest.mark.parametrize("bad", [["booking"], {"a": 1}, 3])
-def test_non_string_call_type_flagged(bad):
-    result = _validate(_output(call_type=bad))
-    assert result.call_type is None
-    assert "call_type: unknown value" in result.flags
+@pytest.mark.parametrize("bad", [["booking"], {"a": 1}, 3, True])
+def test_non_string_call_type_rejected(bad):
+    with pytest.raises(PrecheckOutputError, match="call_type must be a string or null"):
+        _validate(_output(call_type=bad))
+
+
+@pytest.mark.parametrize("field", ["product_id", "evidence"])
+def test_unknown_values_never_echoed_in_flags(field):
+    text = "Ayse Yilmaz 0532 123 45 67"
+    item = {"mention": "m", "product_id": "RT-BB", "evidence_segment_ids": ["S2"]}
+    if field == "product_id":
+        item["product_id"] = text
+    else:
+        item["evidence_segment_ids"] = ["S2", text]
+    result = _validate(_output(products=[item]))
+    assert result.flags
+    assert not any(text in flag for flag in result.flags)
 
 
 def test_non_string_mention_flagged():

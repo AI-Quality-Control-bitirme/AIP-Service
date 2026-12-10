@@ -34,7 +34,7 @@ def validate_extraction(
     call_type = data.get("call_type")
     if call_type is None:
         flags.append("call_type: not identified")
-    elif call_type not in CALL_TYPES:  # also covers non-string values
+    elif call_type not in CALL_TYPES:  # a string here; other types are rejected in _check_structure
         flags.append("call_type: unknown value")
         call_type = None
     call_evidence = _known_ids(
@@ -72,6 +72,8 @@ def _check_structure(text: str) -> dict[str, Any]:
     for key in ("call_type", "call_type_evidence_segment_ids", "products", "stay"):
         if key not in data:
             raise PrecheckOutputError(f"{key} is missing")
+    if data["call_type"] is not None and not isinstance(data["call_type"], str):
+        raise PrecheckOutputError("call_type must be a string or null")
     if not isinstance(data["call_type_evidence_segment_ids"], list):
         raise PrecheckOutputError("call_type_evidence_segment_ids must be a list")
     products = data["products"]
@@ -98,8 +100,8 @@ def _known_ids(value: Any, field: str, segment_ids: Set[str], flags: list[str]) 
         if isinstance(sid, str) and sid in segment_ids:
             known.append(sid)
         else:
-            shown = sid if isinstance(sid, str) else "(not a string)"
-            flags.append(f"{field}: unknown id {shown}")
+            # Never echo the value: the LLM may have put transcript text here (AC15).
+            flags.append(f"{field}: unknown id")
     return tuple(known)
 
 
@@ -116,9 +118,8 @@ def _check_product(
     if product_id is None:
         flags.append(f"{label}.product_id: not matched")
     elif not (isinstance(product_id, str) and product_id in product_ids):
-        # A non-string value (list, dict) is never echoed and never hashed.
-        shown = product_id if isinstance(product_id, str) else "(not a string)"
-        flags.append(f"{label}.product_id: unknown id {shown}")
+        # Never echo the value (it may be transcript text, AC15); a non-string is never hashed.
+        flags.append(f"{label}.product_id: unknown id")
         product_id = None
 
     evidence = _known_ids(

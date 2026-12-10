@@ -14,4 +14,10 @@ class AgentOutputError(AgentError):
 
 
 class PrecheckOutputError(AgentOutputError):
-    """The precheck LLM answer is structurally invalid (AC07)."""
+    """The precheck LLM answer is structurally invalid (AC07).
+
+    `usage` is the LoopUsage of the rejected run, set by Precheck.run, so a rejected
+    answer's paid requests and tokens are still counted (AC14). None when raised alone.
+    """
+
+    usage = None

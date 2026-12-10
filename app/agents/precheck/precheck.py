@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
-from app.agents.errors import AgentConfigError
+from app.agents.errors import AgentConfigError, PrecheckOutputError
 from app.agents.precheck.backfill import CompanyData, Lookup, backfill
 from app.agents.precheck.rules import AgentRules, load_rules
 from app.agents.precheck.schema import ProductMatch, Stay, precheck_output_schema
@@ -108,9 +108,13 @@ class Precheck:
             max_tool_rounds=self._max_tool_rounds,
             schema_in_tool_rounds=True,
         )
-        extraction = validate_extraction(
-            loop.text, segment_ids=transcript.segment_ids, product_ids=product_ids
-        )
+        try:
+            extraction = validate_extraction(
+                loop.text, segment_ids=transcript.segment_ids, product_ids=product_ids
+            )
+        except PrecheckOutputError as exc:
+            exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
+            raise
         company_data, extra_lookups, backfill_flags = await backfill(extraction, executor)
 
         # Null call type selects no agents (Can, 2026-12-10, provisional): see docs/superpowers/specs/2026-12-10-precheck-tool-calling-design.md

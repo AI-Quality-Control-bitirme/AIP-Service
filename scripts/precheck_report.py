@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # `python scrip
 from app.agents.errors import AgentOutputError
 from app.agents.precheck import PrecheckResult, build_precheck
 from app.agents.precheck.backfill import BACKFILL_CALLER
+from app.agents.tool_loop import LoopUsage
 from app.agents.transcript import Transcript
 from app.config import Settings
 from app.llm.errors import LLMError
@@ -58,10 +59,27 @@ class Row:
     expected_products: tuple[str, ...]
     result: PrecheckResult | None
     error: str | None  # exception class name only
+    usage: LoopUsage | None = None  # also set when the answer was rejected (AC14)
 
     @property
     def score(self) -> CallScore:
         return score_call(self.result, self.expected_call_type, self.expected_products)
+
+
+def check_answer_key(key: dict, call_ids: Sequence[str]) -> list[str]:
+    """Problems in the answer key, so a bad label fails before any paid call (AC14)."""
+    problems = []
+    for cid in call_ids:
+        entry = key.get(cid)
+        if not isinstance(entry, dict):
+            problems.append(f"{cid}: no entry")
+            continue
+        if not isinstance(entry.get("expected_call_type"), str):
+            problems.append(f"{cid}: expected_call_type must be a string")
+        products = entry.get("expected_products")
+        if not (isinstance(products, list) and all(isinstance(p, str) for p in products)):
+            problems.append(f"{cid}: expected_products must be a list of strings")
+    return problems
 
 
 def _ids(result: PrecheckResult | None) -> str:
@@ -81,7 +99,7 @@ def render_report(rows: Sequence[Row], meta: dict[str, str]) -> str:
         "|" + "---|" * 15,
     ]
     for row in rows:
-        r, s = row.result, row.score
+        r, s, u = row.result, row.score, row.usage
         records = r.tool_calls if r else ()
         backfill_n = sum(1 for t in records if t.caller == BACKFILL_CALLER)
         lines.append(
@@ -89,12 +107,12 @@ def render_report(rows: Sequence[Row], meta: dict[str, str]) -> str:
             f"| {', '.join(sorted(row.expected_products))} | {_ids(r)} "
             f"| {s.call_type_ok} | {s.products_ok} | {s.both_ok} "
             f"| {len(records) - backfill_n} | {backfill_n} "
-            f"| {r.usage.requests if r else '-'} | {r.usage.input_tokens if r else '-'} "
-            f"| {r.usage.output_tokens if r else '-'} | {len(r.flags) if r else '-'} | {row.error or ''} |"
+            f"| {u.requests if u else '-'} | {u.input_tokens if u else '-'} "
+            f"| {u.output_tokens if u else '-'} | {len(r.flags) if r else '-'} | {row.error or ''} |"
         )
     scores = [row.score for row in rows]
     n = len(rows)
-    usages = [row.result.usage for row in rows if row.result]
+    usages = [row.usage for row in rows if row.usage]
     lines += [
         "", "## Totals", "",
         "| measure | value |", "|---|---|",
@@ -131,9 +149,9 @@ async def main(argv: Sequence[str] | None = None) -> int:
         print("Missing input files: " + ", ".join(missing), file=sys.stderr)
         return 1
     key = json.loads(key_path.read_text(encoding="utf-8"))["calls"]
-    absent = [cid for cid in CALL_IDS if cid not in key]
-    if absent:
-        print("Answer key has no entry for: " + ", ".join(absent), file=sys.stderr)
+    problems = check_answer_key(key, CALL_IDS)
+    if problems:
+        print("Answer key problems: " + "; ".join(problems), file=sys.stderr)
         return 1
 
     # Parse every transcript now, so a malformed file fails before any paid call.
@@ -154,15 +172,20 @@ async def main(argv: Sequence[str] | None = None) -> int:
         transcript, call_date = inputs[cid]
         result: PrecheckResult | None = None
         error: str | None = None
+        usage: LoopUsage | None = None
         try:
             result = await precheck.run(
                 transcript,
                 call_date=call_date,
                 correlation_id=f"report-{cid}",
             )
+            usage = result.usage
         except (AgentOutputError, LLMError) as exc:
             error = type(exc).__name__
-        rows.append(Row(cid, key[cid]["expected_call_type"], tuple(key[cid]["expected_products"]), result, error))
+            usage = getattr(exc, "usage", None)  # a rejected answer still cost tokens
+        rows.append(
+            Row(cid, key[cid]["expected_call_type"], tuple(key[cid]["expected_products"]), result, error, usage)
+        )
         print(f"{cid}: {'ok' if result else error}")
 
     first = next((r.result for r in rows if r.result), None)

@@ -4,6 +4,7 @@
 serves it from a catalog JSON file now; a client of the real Mock Hotel API
 (SCRUM-77) can replace it later without touching the callers.
 """
+import copy
 import json
 from datetime import date, timedelta
 from pathlib import Path
@@ -98,7 +99,7 @@ class FixtureHotelData:
             "rate_plan_name": plan["name"],
             "weekday_price_per_night": round(room["weekday_price"] * factor),
             "weekend_price_per_night": round(room["weekend_price"] * factor),
-            "weekend_nights": rules["weekend_nights"],
+            "weekend_nights": list(rules["weekend_nights"]),
             "currency": self._catalog["company"]["currency"],
             "breakfast_included": plan["breakfast_included"],
             "breakfast_addon_per_person_per_night": rules["breakfast_addon_per_person_per_night"],
@@ -143,7 +144,8 @@ class FixtureHotelData:
         procedures = self._catalog["procedures"]
         if call_type not in procedures:
             raise ToolError(f"Unknown call_type: {call_type}")
-        return {"call_type": call_type, "required_steps": procedures[call_type]}
+        # A copy, so a caller that edits the result cannot change the shared catalog.
+        return {"call_type": call_type, "required_steps": copy.deepcopy(procedures[call_type])}
 
 
 def load_fixture(path: Path = CATALOG_FILE) -> FixtureHotelData:

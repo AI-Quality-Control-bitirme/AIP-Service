@@ -2,7 +2,9 @@
 
 Nothing reaches `HotelData` unless the tool name is allow-listed and the arguments
 validate. Every call, accepted or rejected, becomes a `ToolRecord` (the audit trail)
-and one log line. Rejected arguments are never logged as values (AC15).
+and one log line. Argument values are logged only for calls that succeeded, i.e.
+values the catalog recognised; any other value may be text copied from the
+transcript, so it is never logged (AC15).
 """
 import json
 import logging
@@ -17,7 +19,7 @@ from app.tools.specs import TOOL_DEFS, GetAvailabilityArgs, tool_specs
 
 logger = logging.getLogger("app.tools")
 
-ErrorCode = Literal["unknown_tool", "invalid_args", "over_round_cap", "tool_error"]
+ErrorCode = Literal["unknown_tool", "invalid_args", "over_round_cap", "tool_error", "internal_error"]
 _UNKNOWN_TOOL = "<unknown>"
 _REDACTED = "<redacted>"
 
@@ -107,6 +109,14 @@ class ToolExecutor:
                 caller=caller, tool=name, args=clean_args, ok=False, error=str(exc),
                 error_code="tool_error", duration_ms=(self._clock() - start) * 1000,
             )
+        except Exception as exc:
+            # The run still stops (adapter contract), but the attempted call stays in the audit
+            # trail. Only the class name is kept: the message may hold anything.
+            self._add(
+                caller=caller, tool=name, args=clean_args, ok=False, error=type(exc).__name__,
+                error_code="internal_error", duration_ms=(self._clock() - start) * 1000,
+            )
+            raise
         return self._add(
             caller=caller, tool=name, args=clean_args, ok=True, data=data,
             duration_ms=(self._clock() - start) * 1000,
@@ -137,9 +147,9 @@ class ToolExecutor:
             f"audit_id={record.audit_id} caller={record.caller} tool={record.tool} ok={record.ok} "
             f"error_code={record.error_code} duration_ms={record.duration_ms:.1f}"
         )
-        # Values are logged only for calls that passed validation; rejected args are field names.
-        if record.ok or record.error_code == "tool_error":
+        if record.ok:
             line += f" args={json.dumps(record.args, ensure_ascii=False)}"
-            if record.ok:
-                line += f" result={json.dumps(record.data, ensure_ascii=False)}"
+            line += f" result={json.dumps(record.data, ensure_ascii=False)}"
+        else:
+            line += f" arg_names={','.join(sorted(record.args))}"
         logger.info(line)

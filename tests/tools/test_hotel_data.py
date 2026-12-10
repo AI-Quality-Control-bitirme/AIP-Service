@@ -70,3 +70,13 @@ async def test_unknown_ids_raise_tool_error(hotel, call):
 
 def test_fixture_satisfies_protocol(hotel):
     assert isinstance(hotel, HotelData)
+
+
+async def test_results_do_not_share_catalog_lists(hotel):
+    product = await hotel.get_product("DLX-NRF")
+    product["weekend_nights"].clear()
+    procedure = await hotel.get_procedure("booking")
+    procedure["required_steps"].clear()
+
+    assert (await hotel.get_product("DLX-NRF"))["weekend_nights"]
+    assert (await hotel.get_procedure("booking"))["required_steps"]

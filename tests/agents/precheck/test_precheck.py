@@ -93,6 +93,15 @@ async def test_invalid_json_rejected(transcript):
         await run(precheck, transcript)
 
 
+async def test_rejected_answer_carries_usage(transcript):
+    _, precheck = make(["not json at all"])
+    with pytest.raises(PrecheckOutputError) as info:
+        await run(precheck, transcript)
+
+    assert info.value.usage is not None
+    assert info.value.usage.requests == 1
+
+
 async def test_empty_final_text_rejected(transcript):
     _, precheck = make([""])
     with pytest.raises(PrecheckOutputError):
@@ -129,7 +138,8 @@ async def test_unknown_product_id(transcript):
     result = await run(precheck, transcript)
 
     assert result.products[0].product_id is None
-    assert any("unknown id NOPE" in f for f in result.flags)
+    assert "products[0].product_id: unknown id" in result.flags
+    assert not any("NOPE" in f for f in result.flags)
     assert result.company_data.products == ()
 
 

@@ -118,6 +118,32 @@ async def test_other_exceptions_propagate(spy):
         await executor.execute("get_product", {"product_id": "DLX-NRF"}, "precheck")
 
 
+async def test_other_exceptions_recorded_before_propagating(spy, caplog):
+    async def boom(product_id):
+        raise RuntimeError("detail from the adapter")
+
+    spy.get_product = boom
+    executor = ToolExecutor(spy, evaluation_id="ev1")
+
+    with caplog.at_level(logging.INFO, logger="app.tools"), pytest.raises(RuntimeError):
+        await executor.execute("get_product", {"product_id": "DLX-NRF"}, "precheck")
+
+    (record,) = executor.records
+    assert (record.ok, record.error_code, record.error) == (False, "internal_error", "RuntimeError")
+    assert "audit_id=ev1-1" in caplog.text
+    assert "detail from the adapter" not in caplog.text
+
+
+async def test_tool_error_log_has_no_arg_values(executor, caplog):
+    # A digits-only value fits the product_id pattern but is not in the catalog (e.g. a phone number).
+    with caplog.at_level(logging.INFO, logger="app.tools"):
+        record = await executor.execute("get_product", {"product_id": "05321234567"}, "precheck")
+
+    assert record.error_code == "tool_error"
+    assert "error_code=tool_error" in caplog.text
+    assert "05321234567" not in caplog.text
+
+
 async def test_reject_over_cap(executor, spy):
     record = executor.reject(
         "get_product", {"product_id": "S3 text"}, "precheck", "over_round_cap", "Too many calls."
