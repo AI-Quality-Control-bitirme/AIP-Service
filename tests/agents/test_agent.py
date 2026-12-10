@@ -121,3 +121,15 @@ async def test_context_not_logged(transcript, context, caplog):
     await agent.evaluate(transcript, context)
 
     assert "Deniz Manzaral" not in caplog.text and "3230" not in caplog.text and "iadesiz" not in caplog.text
+
+
+async def test_rejection_log_has_no_model_text(transcript, caplog):
+    data = json.loads(VALID)
+    data["criteria"].append({"criterion_id": "Selin 0532", "score": 1, "reason": "r", "evidence_segment_ids": ["S1"]})
+    agent, _ = make_agent(json.dumps(data, ensure_ascii=False))
+    caplog.set_level(logging.DEBUG)
+
+    with pytest.raises(AgentOutputError):
+        await agent.evaluate(transcript)
+
+    assert "Selin" not in caplog.text and "0532" not in caplog.text

@@ -29,10 +29,14 @@ logger = logging.getLogger("app.agents")
 NO_COMPANY_DATA_REASON = "Şirket verisi alınamadı; değerlendirilemedi."
 
 
+_PRODUCT_TOOLS = frozenset({"get_product", "get_availability"})
+
+
 def _has_usable_company_data(context: AgentContext) -> bool:
-    """At least one product or availability lookup succeeded."""
-    lookups = (*context.company_data.products, *context.company_data.availability)
-    return any(lookup.status == "ok" for lookup in lookups)
+    """At least one product or availability lookup succeeded, including the extra lookups:
+    their data may still be checkable, and the prompt decides which dates and product it fits."""
+    lookups = (*context.company_data.products, *context.company_data.availability, *context.extra_lookups)
+    return any(lookup.status == "ok" and lookup.tool in _PRODUCT_TOOLS for lookup in lookups)
 
 
 class SpecialistAgent:

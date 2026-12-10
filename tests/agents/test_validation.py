@@ -97,7 +97,7 @@ def _structural_cases():
         (no_id, r"criteria\[1\] must be an object with a string criterion_id"),
         (duplicate, "duplicate criteria: COM1"),
         (missing, "missing criteria: COM3"),
-        (unexpected, "unexpected criteria: COM9"),
+        (unexpected, "unexpected criteria: 1"),  # a count: an unknown id may be call text
     ]
 
 
@@ -105,6 +105,18 @@ def _structural_cases():
 def test_structural_problems_are_rejected(payload, message):
     with pytest.raises(AgentOutputError, match=message):
         run(payload)
+
+
+@pytest.mark.parametrize("copies", [1, 2], ids=["unexpected", "duplicate-unexpected"])
+def test_rejection_message_never_contains_an_unknown_criterion_id(copies):
+    # The model may echo transcript or company data as an id; the message is logged (AC15).
+    data = valid_data()
+    for _ in range(copies):
+        data["criteria"].append({"criterion_id": "Ahmet Kaya 0532", "score": 1, "reason": "r",
+                                 "evidence_segment_ids": ["S1"]})
+    with pytest.raises(AgentOutputError) as exc:
+        run(data)
+    assert "Ahmet" not in str(exc.value)
 
 
 def test_rejection_message_never_contains_reason_text():

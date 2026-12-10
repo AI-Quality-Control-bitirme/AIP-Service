@@ -145,3 +145,34 @@ async def test_communication_still_runs_without_context(transcript):
     result = await agent.evaluate(transcript)
 
     assert len(provider.requests) == 1 and not result.flagged
+
+
+async def test_pk_uses_ok_extra_lookups_as_company_data(transcript, context):
+    # Precheck may look a product up and still leave product_id null; the data then lives only
+    # in extra_lookups, and the prompt decides which dates and product it applies to.
+    extra = Lookup(tool="get_product", args={"product_id": "DLX-NRF"}, status="ok",
+                   data={"product_id": "DLX-NRF"}, error=None, audit_id=None)
+    only_extra = context.model_copy(update={
+        "company_data": CompanyData(products=(), availability=(), procedure=context.company_data.procedure),
+        "extra_lookups": (extra,),
+    })
+    agent, provider = make_pk_agent(PK_VALID)
+
+    result = await agent.evaluate(transcript, only_extra)
+
+    assert len(provider.requests) == 1
+    assert result.provider == "fake"
+
+
+async def test_pk_ignores_extra_procedure_lookup_as_company_data(transcript, context):
+    extra = Lookup(tool="get_procedure", args={"call_type": "booking"}, status="ok",
+                   data={"call_type": "booking"}, error=None, audit_id=None)
+    procedure_only = context.model_copy(update={
+        "company_data": CompanyData(products=(), availability=(), procedure=None),
+        "extra_lookups": (extra,),
+    })
+    agent, provider = make_pk_agent(PK_VALID)
+
+    result = await agent.evaluate(transcript, procedure_only)
+
+    assert provider.requests == [] and result.provider == "none"
