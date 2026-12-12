@@ -1,0 +1,14 @@
+{
+  "agent": "product_knowledge",
+  "criteria": [
+    {"criterion_id": "PK1", "score": 4, "reason": "The room features were described accurately.", "evidence_segment_ids": ["S4"]},
+    {"criterion_id": "PK2", "score": 2, "reason": "The quoted availability was only partly supported.", "evidence_segment_ids": ["S5"]}
+  ],
+  "rubric_version": "test-uc08-0.1",
+  "prompt_version": "product_knowledge@test",
+  "provider": "fake",
+  "model": "fixture",
+  "input_tokens": 120,
+  "output_tokens": 45,
+  "raw_text": "fixture only"
+}
