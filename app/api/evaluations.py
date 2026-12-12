@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from app.aggregation import (
     AggregateResponse,
@@ -10,14 +10,14 @@ from app.aggregation import (
     aggregate_agent_results,
 )
 from app.agents.result import AgentResult
-from app.agents.rubric import Rubric, load_rubric
+from app.agents.rubric import Rubric
 
 router = APIRouter(prefix="/evaluations", tags=["evaluations"])
 
 
-def get_rubric() -> Rubric:
-    """Load the same versioned rubric that configures the specialist agents."""
-    return load_rubric()
+def get_rubric(request: Request) -> Rubric:
+    """Return the versioned rubric validated when the application was created."""
+    return request.app.state.rubric
 
 
 @router.post("/{call_id}/aggregate", response_model=AggregateResponse)

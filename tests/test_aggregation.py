@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+import app.main as main_module
 from app.aggregation import AggregateValidationError, aggregate_agent_results
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric, load_rubric
@@ -41,6 +42,7 @@ def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
     assert response.status_code == 200
     body = response.json()
     assert body["overall_score"] == 75.0
+    assert body["coverage"] == 100.0
     assert body["rubric_version"] == "test-uc08-0.1"
     assert [agent["agent"] for agent in body["agents"]] == [
         "communication",
@@ -68,6 +70,39 @@ def test_default_endpoint_uses_the_production_versioned_rubric():
     assert response.status_code == 200
     assert response.json()["overall_score"] == 80.0
     assert response.json()["rubric_version"] == "draft-0.2"
+    assert response.json()["coverage"] == 100.0
+
+
+def test_application_loads_rubric_once_when_created(monkeypatch):
+    actual_loader = main_module.load_rubric
+    load_count = 0
+
+    def counted_loader():
+        nonlocal load_count
+        load_count += 1
+        return actual_loader()
+
+    monkeypatch.setattr(main_module, "load_rubric", counted_loader)
+    app = main_module.create_app()
+    result = fixture_json("communication_full.json")
+    result["rubric_version"] = "draft-0.2"
+
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.post(AGGREGATE_URL, json=[result])
+            assert response.status_code == 200
+
+    assert load_count == 1
+
+
+def test_application_creation_fails_when_rubric_is_invalid(monkeypatch):
+    def fail_to_load_rubric():
+        raise ValueError("invalid rubric configuration")
+
+    monkeypatch.setattr(main_module, "load_rubric", fail_to_load_rubric)
+
+    with pytest.raises(ValueError, match="invalid rubric configuration"):
+        main_module.create_app()
 
 
 def test_null_mandatory_criterion_is_a_named_coverage_gap_and_requires_review():
@@ -82,6 +117,7 @@ def test_null_mandatory_criterion_is_a_named_coverage_gap_and_requires_review():
     assert response.status_code == 200
     body = response.json()
     assert body["overall_score"] == 77.14
+    assert body["coverage"] == 87.5
     assert body["review_required"] is True
     assert body["coverage_gaps"] == [
         {"agent": "communication", "criterion_id": "COM3", "name": "Closing"}
@@ -99,10 +135,26 @@ def test_null_optional_criterion_is_excluded_without_requiring_review():
     assert response.status_code == 200
     body = response.json()
     assert body["overall_score"] == 72.0
+    assert body["coverage"] == 62.5
     assert body["review_required"] is False
     assert body["coverage_gaps"] == [
         {"agent": "product_knowledge", "criterion_id": "PK1", "name": "Product accuracy"}
     ]
+
+
+def test_no_assessed_criteria_returns_zero_coverage_and_no_score():
+    client = fixture_client(fixture_rubric())
+    results = full_agent_results()
+    for agent in results:
+        for criterion in agent["criteria"]:
+            criterion["score"] = None
+
+    response = client.post(AGGREGATE_URL, json=results)
+
+    assert response.status_code == 200
+    assert response.json()["overall_score"] is None
+    assert response.json()["coverage"] == 0.0
+    assert response.json()["review_required"] is True
 
 
 def test_validation_flags_require_review_even_when_criterion_is_optional():
@@ -128,6 +180,25 @@ def test_validation_flags_require_review_even_when_criterion_is_optional():
 def test_invalid_agent_payload_returns_422_without_partial_score():
     client = fixture_client(fixture_rubric())
     results = [fixture_json("invalid_agent.json"), fixture_json("product_knowledge.json")]
+
+    response = client.post(AGGREGATE_URL, json=results)
+
+    assert response.status_code == 422
+    assert "overall_score" not in response.json()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("reason", "   "),
+        ("evidence_segment_ids", []),
+        ("evidence_segment_ids", ["  "]),
+    ],
+)
+def test_assessed_criterion_requires_reason_and_evidence(field, value):
+    client = fixture_client(fixture_rubric())
+    results = full_agent_results()
+    results[0]["criteria"][0][field] = value
 
     response = client.post(AGGREGATE_URL, json=results)
 

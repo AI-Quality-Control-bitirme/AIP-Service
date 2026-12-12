@@ -15,9 +15,16 @@ class CriterionResult(BaseModel):
     issues: tuple[str, ...] = ()
 
     @model_validator(mode="after")
-    def _flagged_criterion_has_no_score(self) -> "CriterionResult":
+    def _validate_criterion_consistency(self) -> "CriterionResult":
         if self.issues and self.score is not None:
             raise ValueError("a flagged criterion cannot carry a score")
+        if self.score is not None:
+            if not self.reason.strip():
+                raise ValueError("an assessed criterion must include a non-empty reason")
+            if not self.evidence_segment_ids or any(
+                not segment_id.strip() for segment_id in self.evidence_segment_ids
+            ):
+                raise ValueError("an assessed criterion must include transcript evidence")
         return self
 
     @property

@@ -49,6 +49,7 @@ class AggregateResponse(BaseModel):
 
     call_id: str
     overall_score: float | None
+    coverage: float
     criterion_contributions: tuple[CriterionContribution, ...]
     coverage_gaps: tuple[CriterionInfo, ...]
     missing_mandatory_criteria: tuple[CriterionInfo, ...]
@@ -120,6 +121,8 @@ def aggregate_agent_results(
         for criterion_id, criterion in criteria.items()
         if criterion.score is not None
     )
+    total_weight = sum(rubric.scoring.weights.values())
+    coverage = round(100.0 * assessed_weight / total_weight, 2)
 
     contributions: list[CriterionContribution] = []
     coverage_gaps: list[CriterionInfo] = []
@@ -181,6 +184,7 @@ def aggregate_agent_results(
     return AggregateResponse(
         call_id=call_id,
         overall_score=overall_score,
+        coverage=coverage,
         criterion_contributions=tuple(contributions),
         coverage_gaps=tuple(coverage_gaps),
         missing_mandatory_criteria=tuple(missing_mandatory),
