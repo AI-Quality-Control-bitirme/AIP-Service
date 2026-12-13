@@ -1,5 +1,5 @@
 {
-  "rubric_version": "draft-0.1",
+  "rubric_version": "draft-0.2",
   "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
   "agents": {
     "communication": {
@@ -25,5 +25,13 @@
         }
       ]
     }
+  },
+  "scoring": {
+    "weights": {
+      "COM1": 1.0,
+      "COM2": 1.0,
+      "COM3": 1.0
+    },
+    "mandatory_criteria": ["COM1", "COM2", "COM3"]
   }
 }

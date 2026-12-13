@@ -1,0 +1,15 @@
+{
+  "agent": "communication",
+  "criteria": [
+    {"criterion_id": "COM1", "score": 5, "reason": "The representative greeted and introduced the hotel.", "evidence_segment_ids": ["S1"]},
+    {"criterion_id": "COM2", "score": 4, "reason": "The representative was polite and clear.", "evidence_segment_ids": ["S2"]},
+    {"criterion_id": "COM3", "score": null, "reason": "The call ends before a closing can be assessed.", "evidence_segment_ids": []}
+  ],
+  "rubric_version": "test-uc08-0.1",
+  "prompt_version": "communication@test",
+  "provider": "fake",
+  "model": "fixture",
+  "input_tokens": 100,
+  "output_tokens": 40,
+  "raw_text": "fixture only"
+}
