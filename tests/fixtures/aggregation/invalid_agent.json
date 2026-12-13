@@ -1,0 +1,15 @@
+{
+  "agent": "communication",
+  "criteria": [
+    {"criterion_id": "COM1", "score": 7, "reason": "Out of range.", "evidence_segment_ids": ["S1"]},
+    {"criterion_id": "COM2", "score": 4, "reason": "Valid.", "evidence_segment_ids": ["S2"]},
+    {"criterion_id": "COM3", "score": 3, "reason": "Valid.", "evidence_segment_ids": ["S3"]}
+  ],
+  "rubric_version": "test-uc08-0.1",
+  "prompt_version": "communication@test",
+  "provider": "fake",
+  "model": "fixture",
+  "input_tokens": 100,
+  "output_tokens": 40,
+  "raw_text": "invalid fixture"
+}

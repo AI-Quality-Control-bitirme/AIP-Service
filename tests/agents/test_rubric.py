@@ -10,7 +10,15 @@ CRITERION = {"criterion_id": "COM1", "name": "Greeting", "definition": "d", "exa
 
 def write_rubric(tmp_path, criteria):
     path = tmp_path / "rubric.json"
-    data = {"rubric_version": "test", "scale": "0-5", "agents": {"communication": {"title": "C", "criteria": criteria}}}
+    data = {
+        "rubric_version": "test",
+        "scale": "0-5",
+        "agents": {"communication": {"title": "C", "criteria": criteria}},
+        "scoring": {
+            "weights": {criterion["criterion_id"]: 1.0 for criterion in criteria},
+            "mandatory_criteria": [],
+        },
+    }
     path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
