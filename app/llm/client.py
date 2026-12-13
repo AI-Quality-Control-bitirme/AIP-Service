@@ -8,12 +8,12 @@ The provider makes a single attempt and raises our own error types.
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from app.llm.errors import LLMRetriesExhaustedError, LLMTimeoutError, LLMTransientError
 from app.llm.provider import LLMProvider
-from app.llm.types import LLMRequest, LLMResponse
+from app.llm.types import LLMRequest, LLMResponse, Message, ToolSpec
 
 logger = logging.getLogger("app.llm")
 
@@ -57,7 +57,31 @@ class LLMClient:
     ) -> LLMResponse:
         """Send one prompt. Raises LLMPermanentError at once, or LLMRetriesExhaustedError
         after the last temporary failure. Never returns a partial result."""
-        request = LLMRequest(system=system, prompt=prompt, json_schema=json_schema)
+        return await self._send(LLMRequest(system=system, prompt=prompt, json_schema=json_schema))
+
+    async def converse(
+        self,
+        system: str,
+        prompt: str,
+        *,
+        messages: Sequence[Message] = (),
+        tools: Sequence[ToolSpec] = (),
+        allow_tool_calls: bool = True,
+        json_schema: dict[str, Any] | None = None,
+    ) -> LLMResponse:
+        """Like generate, but the conversation continues with `messages` and the LLM may ask
+        for `tools`. The reply carries the tool calls; running them is the caller's job."""
+        request = LLMRequest(
+            system=system,
+            prompt=prompt,
+            json_schema=json_schema,
+            messages=tuple(messages),
+            tools=tuple(tools),
+            allow_tool_calls=allow_tool_calls,
+        )
+        return await self._send(request)
+
+    async def _send(self, request: LLMRequest) -> LLMResponse:
         name = self._provider.name
 
         for attempt in range(self._max_retries + 1):
@@ -72,8 +96,9 @@ class LLMClient:
                 latency_s = max(self._clock() - started, 0.0)
                 # Never log the prompt or system text: transcripts are personal data (AC15).
                 logger.info(
-                    "llm call provider=%s model=%s input_tokens=%d output_tokens=%d latency_s=%.3f retries=%d",
+                    "llm call provider=%s model=%s input_tokens=%d output_tokens=%d latency_s=%.3f retries=%d tool_calls=%d",
                     name, output.model, output.input_tokens, output.output_tokens, latency_s, attempt,
+                    len(output.tool_calls),
                 )
                 return LLMResponse(
                     text=output.text,
@@ -83,6 +108,8 @@ class LLMClient:
                     output_tokens=output.output_tokens,
                     latency_s=latency_s,
                     retries=attempt,
+                    tool_calls=output.tool_calls,
+                    provider_state=output.provider_state,
                 )
 
             if attempt == self._max_retries:

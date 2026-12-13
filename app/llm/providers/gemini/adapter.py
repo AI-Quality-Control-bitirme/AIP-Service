@@ -13,7 +13,7 @@ from google import genai
 from google.genai import errors, types
 
 from app.llm.errors import LLMError, LLMPermanentError, LLMTimeoutError, LLMTransientError
-from app.llm.types import LLMRequest, ProviderOutput
+from app.llm.types import AssistantMessage, LLMRequest, ProviderOutput, ToolCall, ToolResultMessage, ToolSpec
 
 # HTTP status codes worth retrying: request timeout, rate limit, server-side failures.
 TRANSIENT_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
@@ -42,9 +42,15 @@ class GeminiProvider:
             response_mime_type="application/json" if schema is not None else None,
             response_json_schema=schema,
         )
+        if request.tools:
+            config.tools = [_to_tool(request.tools)]
+            # LLMClient's caller runs the tools, so the SDK must not call them itself.
+            config.automatic_function_calling = types.AutomaticFunctionCallingConfig(disable=True)
+            mode = types.FunctionCallingConfigMode.AUTO if request.allow_tool_calls else types.FunctionCallingConfigMode.NONE
+            config.tool_config = types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode=mode))
         try:
             response = await self._client.aio.models.generate_content(
-                model=self.model, contents=request.prompt, config=config
+                model=self.model, contents=_to_contents(request), config=config
             )
         except (errors.APIError, httpx2.TimeoutException, *NETWORK_ERRORS) as exc:
             raise _to_llm_error(exc) from exc
@@ -52,8 +58,18 @@ class GeminiProvider:
         return self._to_output(response)
 
     def _to_output(self, response: types.GenerateContentResponse) -> ProviderOutput:
-        text = response.text
-        if not text:
+        content = response.candidates[0].content if response.candidates else None
+        parts = (content.parts or []) if content else []
+        # Read parts, not response.text, so our code never triggers the SDK text warning. The SDK
+        # itself may still log it once when response_json_schema is set and the response has
+        # function_call parts (it fills `.parsed`); harmless, field names only.
+        text = "".join(p.text for p in parts if p.text and not p.thought)
+        tool_calls = tuple(
+            ToolCall(id=p.function_call.id, name=p.function_call.name or "", args=dict(p.function_call.args or {}))
+            for p in parts
+            if p.function_call
+        )
+        if not text and not tool_calls:
             raise LLMPermanentError(f"Gemini returned no text (finish_reason={_finish_reason(response)})")
 
         usage = response.usage_metadata
@@ -65,7 +81,54 @@ class GeminiProvider:
             model=response.model_version or self.model,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            tool_calls=tool_calls,
+            provider_state=content,
         )
+
+
+def _to_tool(tools: tuple[ToolSpec, ...]) -> types.Tool:
+    return types.Tool(
+        function_declarations=[
+            types.FunctionDeclaration(name=t.name, description=t.description, parameters_json_schema=t.parameters)
+            for t in tools
+        ]
+    )
+
+
+def _to_contents(request: LLMRequest) -> str | list[types.Content]:
+    """The prompt as a plain string, or as a conversation when there are messages."""
+    if not request.messages:
+        return request.prompt
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text=request.prompt)])]
+    results: list[types.Part] = []  # consecutive tool results share one user turn
+    for message in request.messages:
+        if isinstance(message, ToolResultMessage):
+            results.append(
+                types.Part(
+                    function_response=types.FunctionResponse(
+                        id=message.call_id, name=message.name, response=message.response
+                    )
+                )
+            )
+            continue
+        if results:
+            contents.append(types.Content(role="user", parts=results))
+            results = []
+        contents.append(_to_model_content(message))
+    if results:
+        contents.append(types.Content(role="user", parts=results))
+    return contents
+
+
+def _to_model_content(message: AssistantMessage) -> types.Content:
+    # The original Content keeps provider extras such as thought signatures.
+    if isinstance(message.provider_state, types.Content):
+        return message.provider_state
+    parts = [types.Part.from_text(text=message.text)] if message.text else []
+    parts += [
+        types.Part(function_call=types.FunctionCall(id=c.id, name=c.name, args=c.args)) for c in message.tool_calls
+    ]
+    return types.Content(role="model", parts=parts)
 
 
 def _to_llm_error(exc: Exception) -> LLMError:
