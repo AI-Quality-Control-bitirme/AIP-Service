@@ -1,0 +1,10 @@
+{
+  "company_id": "kapadokya-konak",
+  "company_name": "Kapadokya Konak",
+  "rules_version": "kapadokya-rules-1",
+  "rubric": "rubric/rubric.json",
+  "call_types": {
+    "reservation": ["communication", "product", "resolution"],
+    "cancellation": ["communication", "resolution"]
+  }
+}

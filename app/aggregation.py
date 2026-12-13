@@ -63,8 +63,13 @@ def aggregate_agent_results(
     call_id: str,
     agent_results: Sequence[AgentResult],
     rubric: Rubric,
+    selected_agents: Sequence[str] | None = None,
 ) -> AggregateResponse:
-    """Aggregate one complete result for every agent declared in this static rubric.
+    """Score the agents selected for this company and call type.
+
+    When selected_agents is omitted, every agent in the rubric is required. That
+    keeps the UC08 fixture tests stable. The evaluation endpoint always passes the
+    company selection, so a call does not need results for agents the company left out.
 
     Null scores are non-assessed: they create a coverage gap and are excluded from
     both the weighted numerator and denominator. Flagged criteria also require review.
@@ -87,14 +92,32 @@ def aggregate_agent_results(
             )
         results_by_agent[result.agent] = result
 
-    expected_agents = set(rubric.agents)
+    if selected_agents is None:
+        selected_list = list(rubric.agents)
+    else:
+        selected_list = list(selected_agents)
+        if not selected_list:
+            raise AggregateValidationError("no agents selected for this call")
+        if len(selected_list) != len(set(selected_list)):
+            raise AggregateValidationError("duplicate selected agent")
+        unknown_selected = [name for name in selected_list if name not in rubric.agents]
+        if unknown_selected:
+            raise AggregateValidationError(
+                f"selected agent {unknown_selected[0]!r} is not in the company rubric"
+            )
+
+    expected_agents = set(selected_list)
     supplied_agents = set(results_by_agent)
+    unexpected = sorted(supplied_agents - expected_agents)
+    if unexpected:
+        raise AggregateValidationError(f"unexpected agent results: {', '.join(unexpected)}")
     missing_agents = sorted(expected_agents - supplied_agents)
     if missing_agents:
         raise AggregateValidationError(f"missing agent results: {', '.join(missing_agents)}")
 
     normalized: list[tuple[str, AgentResult, dict[str, CriterionResult]]] = []
-    for agent_name, agent_rubric in rubric.agents.items():
+    for agent_name in selected_list:
+        agent_rubric = rubric.agents[agent_name]
         result = results_by_agent[agent_name]
         by_id: dict[str, CriterionResult] = {}
         for criterion in result.criteria:
@@ -121,7 +144,11 @@ def aggregate_agent_results(
         for criterion_id, criterion in criteria.items()
         if criterion.score is not None
     )
-    total_weight = sum(rubric.scoring.weights.values())
+    total_weight = sum(
+        rubric.scoring.weights[criterion_id]
+        for _, _, criteria in normalized
+        for criterion_id in criteria
+    )
     coverage = round(100.0 * assessed_weight / total_weight, 2)
 
     contributions: list[CriterionContribution] = []
