@@ -54,7 +54,7 @@ Then:
 pytest
 ```
 
-The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication agent once on a synthetic sample transcript (a few thousand tokens). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
+The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication and product knowledge agents once each on a synthetic sample transcript (a few thousand tokens per agent; the product knowledge test builds its company data from the fixture hotel data, so it makes no precheck call). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
 
 ```bash
 pytest -m integration
@@ -86,24 +86,28 @@ Invalid values stop the service at start-up with a validation error.
 
 ## Agents
 
-`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria in `app/agents/rubric.json` and a prompt file `app/agents/prompts/<key>.md` (plus the shared `_common_rules.md`). The communication agent (COM1 Greeting, COM2 Politeness and clarity, COM3 Closing) is the first one:
+`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria in `app/agents/rubric.json` and a prompt file `app/agents/prompts/<key>.md` (plus the shared `_common_rules.md`). There are two so far: communication (COM1 Greeting, COM2 Politeness and clarity, COM3 Closing) and product knowledge (PK1 Price and availability, PK2 Rate plan terms):
 
 ```python
 agent = load_agent("communication", build_llm_client(get_settings()))
 result = await agent.evaluate(Transcript.model_validate(data))
+
+pk = load_agent("product_knowledge", build_llm_client(get_settings()))
+result = await pk.evaluate(transcript, AgentContext.from_precheck(precheck_result))
 ```
 
 - **Input:** a diarized transcript; speakers must be `representative` or `customer`, segment IDs unique.
+- **Context (optional):** `AgentContext` is the narrow part of a precheck result an agent may see: call type, matched products, stay, company data and extra lookups. `AgentContext.from_precheck` is the only place that reads a `PrecheckResult`. The context is added to the user prompt as a "Company data" JSON section; lookups that failed or were skipped show their status and no data. It never goes into the system prompt, so `prompt_version` does not depend on it. The caller decides which agents get a context: product knowledge needs one, communication gets none. An agent marked `requires_company_data` in the rubric (product knowledge) raises `AgentConfigError` when called without a context, and when no product or availability lookup succeeded it returns null criteria without calling the LLM (provider and model `none`, no tokens). When only some data is missing, the prompt tells it to judge what can be checked and to score null what cannot.
 - **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt text, so it changes whenever the prompt changes), provider, model, tokens and the raw answer. The agent does not compute an overall score.
 - **Validation (AC07):** an answer with the wrong structure (not JSON, wrong agent, missing, extra or repeated criteria) raises `AgentOutputError` and produces no result. A single bad criterion (score outside 0–5 or not an integer, missing reason, missing or unknown evidence) is flagged: it loses its score and lists its `issues`; `result.flagged_criteria` names them.
-- **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step (`build_system`, `build_prompt` or `parse`).
-- **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, reasons and raw answers are never logged.
+- **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`. `evaluate` calls `build_prompt(transcript)` when there is no context, so a one-argument override still works for agents that never get one; an agent that gets a context needs the two-argument form.
+- **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, context data, reasons and raw answers are never logged; a rejected answer is logged with a reason that names only rubric criterion IDs.
 
 ## UC08 aggregation stub
 
 POST /evaluations/{call_id}/aggregate accepts a JSON array of validated AgentResult objects. It requires one result for every agent configured in the loaded rubric, every configured criterion exactly once, and the same rubric version on every result. Schema failures, missing or duplicate agents or criteria, and stale rubric versions return 422 without a partial score.
 
-The endpoint uses the scoring.weights and static scoring.mandatory_criteria from the same versioned app/agents/rubric.json used by agents. The application loads and validates this rubric when the FastAPI app is created; invalid rubric configuration prevents startup, and requests reuse that loaded version. UC13 call-type selection is not part of this stub. The initial communication criteria use equal weight 1.0; the rubric is draft-0.2 so a changed weight set can be versioned and results remain reproducible.
+The endpoint uses the scoring.weights and static scoring.mandatory_criteria from the same versioned app/agents/rubric.json used by agents. The application loads and validates this rubric when the FastAPI app is created; invalid rubric configuration prevents startup, and requests reuse that loaded version. UC13 call-type selection is not part of this stub. The communication (COM1–COM3) and product knowledge (PK1–PK2) criteria use equal weight 1.0; only COM1–COM3 are mandatory, because product knowledge is null when the call discusses no product. The rubric is draft-0.3 so a changed weight set can be versioned and results remain reproducible.
 
 For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The overall score is 100 × Σ(weight × score / 5) / Σ(assessed weights). A criterion's contribution is 100 × weight × score / 5 / Σ(assessed weights). The response rounds the overall score and each displayed contribution independently to two decimal places, so summing the displayed contributions can differ slightly from the displayed overall score. A null score is non-assessed: it is excluded from the score numerator and denominator and returned as a coverage gap. If no criterion is assessed, `overall_score` is null.
 
@@ -111,7 +115,7 @@ For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The 
 
 review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Until SCRUM-76 provides call-type rules, the mandatory list is static.
 
-The main rubric currently contains the communication agent. The aggregation tests use a test-only product-knowledge rubric and fixtures to exercise the multi-agent contract until the product-knowledge specialist's rubric is integrated.
+The main rubric contains the communication and product knowledge agents. Most aggregation tests use a test-only rubric and fixtures, so they do not depend on the production weights.
 
 ## Health check
 
@@ -136,4 +140,4 @@ tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 
 ## Not in this card
 
-Final publish/accept storage, analyst edits, historical dashboards, the precheck and mock hotel API, the other four specialist agents, call-type agent selection, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
+Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, connecting the precheck to the Mock Hotel API, the other three specialist agents, call-type agent selection, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.

@@ -69,12 +69,16 @@ def _check_structure(text: str, agent: str, criterion_ids: Sequence[str]) -> dic
 
     counts = Counter(item["criterion_id"] for item in criteria)
     expected = set(criterion_ids)
-    duplicate = sorted(cid for cid, n in counts.items() if n > 1)
+    # Only rubric ids are named in the message, because it is logged: an id the rubric does
+    # not know is model output and may echo transcript text or company data (AC15).
+    duplicate = sorted(cid for cid, n in counts.items() if n > 1 and cid in expected)
     missing = sorted(expected - counts.keys())
-    unexpected = sorted(counts.keys() - expected)
-    for label, ids in (("duplicate", duplicate), ("missing", missing), ("unexpected", unexpected)):
+    for label, ids in (("duplicate", duplicate), ("missing", missing)):
         if ids:
             raise AgentOutputError(f"{label} criteria: {', '.join(ids)}")
+    unexpected = counts.keys() - expected
+    if unexpected:
+        raise AgentOutputError(f"unexpected criteria: {len(unexpected)}")
     return {item["criterion_id"]: item for item in criteria}
 
 

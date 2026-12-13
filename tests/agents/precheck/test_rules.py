@@ -42,10 +42,10 @@ def test_unknown_call_type_rejected():
 
 def test_keys_not_checked_against_rubric():
     rubric = json.loads((RULES_FILE.parent.parent / "rubric.json").read_text(encoding="utf-8"))
-    assert "product_knowledge" not in rubric["agents"]
-    assert "product_knowledge" in AGENT_KEYS
-    rules = AgentRules.model_validate(_mapping(booking=["product_knowledge"]))
-    assert rules.select_agents("booking") == ("product_knowledge",)
+    assert "sales" not in rubric["agents"]
+    assert "sales" in AGENT_KEYS
+    rules = AgentRules.model_validate(_mapping(booking=["sales"]))
+    assert rules.select_agents("booking") == ("sales",)
 
 
 def test_duplicate_agent_in_one_call_type_rejected():
