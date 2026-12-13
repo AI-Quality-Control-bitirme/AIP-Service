@@ -1,0 +1,10 @@
+{
+  "company_id": "ege-mavi",
+  "company_name": "Ege Mavi Otel",
+  "rules_version": "ege-mavi-rules-1",
+  "rubric": "rubric/rubric.json",
+  "call_types": {
+    "reservation": ["communication", "product", "procedure", "sales", "resolution"],
+    "cancellation": ["communication", "procedure", "resolution"]
+  }
+}
