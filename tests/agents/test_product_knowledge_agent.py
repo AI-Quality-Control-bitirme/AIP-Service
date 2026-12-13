@@ -37,7 +37,7 @@ _DROP = object()
 
 def test_rubric_has_pk_criteria_and_new_version():
     rubric = load_rubric()
-    assert rubric.rubric_version == "draft-0.2"
+    assert rubric.rubric_version == "draft-0.3"
     pk = rubric.agents["product_knowledge"]
     assert pk.title == "Product knowledge"
     assert pk.criterion_ids == ("PK1", "PK2")
@@ -64,7 +64,7 @@ async def test_pk_agent_valid_answer(transcript, context):
     assert [c.score for c in result.criteria] == [2, None]
     assert not result.flagged
     assert result.prompt_version.startswith("product_knowledge@")
-    assert result.rubric_version == "draft-0.2"
+    assert result.rubric_version == "draft-0.3"
     assert provider.requests[0].json_schema == output_schema("product_knowledge", ("PK1", "PK2"))
 
 

@@ -35,7 +35,7 @@ async def test_evaluate_returns_validated_result_with_versions(transcript):
     assert result.agent == "communication"
     assert [c.criterion_id for c in result.criteria] == ["COM1", "COM2", "COM3"]
     assert [c.score for c in result.criteria] == [5, 4, None]
-    assert result.rubric_version == "draft-0.2"
+    assert result.rubric_version == "draft-0.3"
     assert result.prompt_version.startswith("communication@")
     assert (result.provider, result.model) == ("fake", "fake-model-1")
     assert (result.input_tokens, result.output_tokens) == (120, 40)

@@ -107,7 +107,7 @@ result = await pk.evaluate(transcript, AgentContext.from_precheck(precheck_resul
 
 POST /evaluations/{call_id}/aggregate accepts a JSON array of validated AgentResult objects. It requires one result for every agent configured in the loaded rubric, every configured criterion exactly once, and the same rubric version on every result. Schema failures, missing or duplicate agents or criteria, and stale rubric versions return 422 without a partial score.
 
-The endpoint uses the scoring.weights and static scoring.mandatory_criteria from the same versioned app/agents/rubric.json used by agents. The application loads and validates this rubric when the FastAPI app is created; invalid rubric configuration prevents startup, and requests reuse that loaded version. UC13 call-type selection is not part of this stub. The initial communication criteria use equal weight 1.0; the rubric is draft-0.2 so a changed weight set can be versioned and results remain reproducible.
+The endpoint uses the scoring.weights and static scoring.mandatory_criteria from the same versioned app/agents/rubric.json used by agents. The application loads and validates this rubric when the FastAPI app is created; invalid rubric configuration prevents startup, and requests reuse that loaded version. UC13 call-type selection is not part of this stub. The communication (COM1–COM3) and product knowledge (PK1–PK2) criteria use equal weight 1.0; only COM1–COM3 are mandatory, because product knowledge is null when the call discusses no product. The rubric is draft-0.3 so a changed weight set can be versioned and results remain reproducible.
 
 For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The overall score is 100 × Σ(weight × score / 5) / Σ(assessed weights). A criterion's contribution is 100 × weight × score / 5 / Σ(assessed weights). The response rounds the overall score and each displayed contribution independently to two decimal places, so summing the displayed contributions can differ slightly from the displayed overall score. A null score is non-assessed: it is excluded from the score numerator and denominator and returned as a coverage gap. If no criterion is assessed, `overall_score` is null.
 
@@ -115,7 +115,7 @@ For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The 
 
 review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Until SCRUM-76 provides call-type rules, the mandatory list is static.
 
-The main rubric currently contains the communication agent. The aggregation tests use a test-only product-knowledge rubric and fixtures to exercise the multi-agent contract until the product-knowledge specialist's rubric is integrated.
+The main rubric contains the communication and product knowledge agents. Most aggregation tests use a test-only rubric and fixtures, so they do not depend on the production weights.
 
 ## Health check
 

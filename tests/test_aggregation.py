@@ -34,6 +34,14 @@ def full_agent_results() -> list[dict]:
     return [fixture_json("communication_full.json"), fixture_json("product_knowledge.json")]
 
 
+def production_agent_results() -> list[dict]:
+    """The fixture results, labelled with the production rubric version."""
+    results = full_agent_results()
+    for result in results:
+        result["rubric_version"] = "draft-0.3"
+    return results
+
+
 def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
     client = fixture_client(fixture_rubric())
 
@@ -62,15 +70,14 @@ def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
 
 def test_default_endpoint_uses_the_production_versioned_rubric():
     client = TestClient(create_app())
-    result = fixture_json("communication_full.json")
-    result["rubric_version"] = "draft-0.2"
 
-    response = client.post(AGGREGATE_URL, json=[result])
+    response = client.post(AGGREGATE_URL, json=production_agent_results())
 
     assert response.status_code == 200
-    assert response.json()["overall_score"] == 80.0
-    assert response.json()["rubric_version"] == "draft-0.2"
+    assert response.json()["overall_score"] == 72.0
+    assert response.json()["rubric_version"] == "draft-0.3"
     assert response.json()["coverage"] == 100.0
+    assert response.json()["review_required"] is False
 
 
 def test_application_loads_rubric_once_when_created(monkeypatch):
@@ -84,12 +91,11 @@ def test_application_loads_rubric_once_when_created(monkeypatch):
 
     monkeypatch.setattr(main_module, "load_rubric", counted_loader)
     app = main_module.create_app()
-    result = fixture_json("communication_full.json")
-    result["rubric_version"] = "draft-0.2"
+    results = production_agent_results()
 
     with TestClient(app) as client:
         for _ in range(2):
-            response = client.post(AGGREGATE_URL, json=[result])
+            response = client.post(AGGREGATE_URL, json=results)
             assert response.status_code == 200
 
     assert load_count == 1
