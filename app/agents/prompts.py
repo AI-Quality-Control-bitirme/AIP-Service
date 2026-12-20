@@ -6,12 +6,17 @@ Files are read in text mode, so line endings are "\n" on every OS and the hash i
 """
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from app.agents.errors import AgentConfigError
 from app.agents.rubric import AgentRubric
 from app.agents.transcript import Transcript
+
+if TYPE_CHECKING:  # context.py imports the precheck, which imports this module
+    from app.agents.context import AgentContext
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 COMMON_RULES_FILE = "_common_rules.md"
@@ -52,3 +57,29 @@ def render_system(template: PromptTemplate, rubric: AgentRubric) -> str:
 
 def format_transcript(transcript: Transcript) -> str:
     return "\n".join(f"[{s.segment_id}] ({s.speaker}) {s.text}" for s in transcript.segments)
+
+
+def _lookup(lookup: dict[str, Any]) -> dict[str, Any]:
+    """A lookup as the agent sees it: data only when the lookup succeeded, no audit id or error code."""
+    shown = {"tool": lookup["tool"], "args": lookup["args"], "status": lookup["status"]}
+    if lookup["status"] == "ok":
+        shown["data"] = lookup["data"]
+    return shown
+
+
+def format_context(context: "AgentContext") -> str:
+    """The "Company data" section of an agent's user prompt (SCRUM-84)."""
+    data = context.model_dump(mode="json")
+    company = data["company_data"]
+    shown = {
+        "call_type": data["call_type"],
+        "products": data["products"],
+        "stay": data["stay"],
+        "company_data": {
+            "products": [_lookup(x) for x in company["products"]],
+            "availability": [_lookup(x) for x in company["availability"]],
+            "procedure": None if company["procedure"] is None else _lookup(company["procedure"]),
+        },
+        "extra_lookups": [_lookup(x) for x in data["extra_lookups"]],
+    }
+    return "## Company data\n" + json.dumps(shown, ensure_ascii=False, sort_keys=True, indent=2)

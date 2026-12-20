@@ -44,6 +44,14 @@ def full_agent_results() -> list[dict]:
     return [fixture_json("communication_full.json"), fixture_json("product_knowledge.json")]
 
 
+def production_agent_results() -> list[dict]:
+    """The fixture results, labelled with the production rubric version."""
+    results = full_agent_results()
+    for result in results:
+        result["rubric_version"] = "draft-0.3"
+    return results
+
+
 def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
     client = fixture_client(fixture_rubric())
 
