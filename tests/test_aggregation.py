@@ -9,8 +9,10 @@ import app.main as main_module
 from app.aggregation import AggregateValidationError, aggregate_agent_results
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric, load_rubric
-from app.api.evaluations import get_rubric
+from app.api.evaluations import get_evaluation_profile
+from app.companies import CompanyConfigError, load_company
 from app.main import create_app
+from tests.companies.results import complete_results
 
 FIXTURES = Path(__file__).parent / "fixtures" / "aggregation"
 AGGREGATE_URL = "/evaluations/call-123/aggregate"
@@ -24,9 +26,17 @@ def fixture_rubric() -> Rubric:
     return load_rubric(FIXTURES / "rubric.json")
 
 
+def as_request(results, company_id="fixture-hotel", call_type="booking"):
+    return {"company_id": company_id, "call_type": call_type, "agent_results": results}
+
+
 def fixture_client(rubric: Rubric) -> TestClient:
     app = create_app()
-    app.dependency_overrides[get_rubric] = lambda: rubric
+
+    def override():
+        return rubric, tuple(rubric.agents)
+
+    app.dependency_overrides[get_evaluation_profile] = override
     return TestClient(app)
 
 
@@ -45,7 +55,7 @@ def production_agent_results() -> list[dict]:
 def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
     client = fixture_client(fixture_rubric())
 
-    response = client.post(AGGREGATE_URL, json=full_agent_results())
+    response = client.post(AGGREGATE_URL, json=as_request(full_agent_results()))
 
     assert response.status_code == 200
     body = response.json()
@@ -68,10 +78,30 @@ def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
     assert "raw_text" not in body["agents"][0]
 
 
-def test_default_endpoint_uses_the_production_versioned_rubric():
+def test_default_endpoint_uses_the_company_rubric_for_the_selected_agents():
     client = TestClient(create_app())
+    profile = load_company("ege-mavi")
+    results = complete_results(profile, "cancellation")
 
-    response = client.post(AGGREGATE_URL, json=production_agent_results())
+    response = client.post(
+        AGGREGATE_URL,
+        json=as_request(
+            [item.model_dump() for item in results],
+            company_id="ege-mavi",
+            call_type="cancellation",
+        ),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["rubric_version"] == "ege-mavi-1"
+    assert response.json()["coverage"] == 100.0
+    assert "sales" not in {agent["agent"] for agent in response.json()["agents"]}
+
+
+def test_injected_production_rubric_scores_draft_0_3():
+    client = fixture_client(load_rubric())
+
+    response = client.post(AGGREGATE_URL, json=as_request(production_agent_results()))
 
     assert response.status_code == 200
     assert response.json()["overall_score"] == 72.0
@@ -91,14 +121,54 @@ def test_application_loads_rubric_once_when_created(monkeypatch):
 
     monkeypatch.setattr(main_module, "load_rubric", counted_loader)
     app = main_module.create_app()
-    results = production_agent_results()
+    profile = load_company("ege-mavi")
+    results = [item.model_dump() for item in complete_results(profile, "cancellation")]
 
     with TestClient(app) as client:
         for _ in range(2):
-            response = client.post(AGGREGATE_URL, json=results)
+            response = client.post(
+                AGGREGATE_URL,
+                json=as_request(results, company_id="ege-mavi", call_type="cancellation"),
+            )
             assert response.status_code == 200
 
     assert load_count == 1
+
+
+def test_application_loads_companies_once_when_created(monkeypatch):
+    actual_loader = main_module.load_all_companies
+    load_count = 0
+
+    def counted_loader():
+        nonlocal load_count
+        load_count += 1
+        return actual_loader()
+
+    monkeypatch.setattr(main_module, "load_all_companies", counted_loader)
+    app = main_module.create_app()
+    profile = load_company("ege-mavi")
+    results = [item.model_dump() for item in complete_results(profile, "cancellation")]
+
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.post(
+                AGGREGATE_URL,
+                json=as_request(results, company_id="ege-mavi", call_type="cancellation"),
+            )
+            assert response.status_code == 200
+
+    assert load_count == 1
+    assert set(app.state.companies) == {"ege-mavi", "kapadokya-konak"}
+
+
+def test_application_creation_fails_when_company_config_is_invalid(monkeypatch):
+    def fail_to_load_companies():
+        raise CompanyConfigError("invalid company configuration")
+
+    monkeypatch.setattr(main_module, "load_all_companies", fail_to_load_companies)
+
+    with pytest.raises(CompanyConfigError, match="invalid company configuration"):
+        main_module.create_app()
 
 
 def test_application_creation_fails_when_rubric_is_invalid(monkeypatch):
@@ -118,7 +188,7 @@ def test_null_mandatory_criterion_is_a_named_coverage_gap_and_requires_review():
         fixture_json("product_knowledge.json"),
     ]
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 200
     body = response.json()
@@ -136,7 +206,7 @@ def test_null_optional_criterion_is_excluded_without_requiring_review():
     results = full_agent_results()
     results[1]["criteria"][0]["score"] = None
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 200
     body = response.json()
@@ -155,7 +225,7 @@ def test_no_assessed_criteria_returns_zero_coverage_and_no_score():
         for criterion in agent["criteria"]:
             criterion["score"] = None
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 200
     assert response.json()["overall_score"] is None
@@ -169,7 +239,7 @@ def test_validation_flags_require_review_even_when_criterion_is_optional():
     results[1]["criteria"][0]["score"] = None
     results[1]["criteria"][0]["issues"] = ["unknown evidence segment"]
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 200
     body = response.json()
@@ -187,7 +257,7 @@ def test_invalid_agent_payload_returns_422_without_partial_score():
     client = fixture_client(fixture_rubric())
     results = [fixture_json("invalid_agent.json"), fixture_json("product_knowledge.json")]
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 422
     assert "overall_score" not in response.json()
@@ -206,7 +276,7 @@ def test_assessed_criterion_requires_reason_and_evidence(field, value):
     results = full_agent_results()
     results[0]["criteria"][0][field] = value
 
-    response = client.post(AGGREGATE_URL, json=results)
+    response = client.post(AGGREGATE_URL, json=as_request(results))
 
     assert response.status_code == 422
     assert "overall_score" not in response.json()
@@ -228,7 +298,7 @@ def test_missing_criterion_is_rejected_as_incomplete():
 
     response = client.post(
         AGGREGATE_URL,
-        json=[communication, fixture_json("product_knowledge.json")],
+        json=as_request([communication, fixture_json("product_knowledge.json")]),
     )
 
     assert response.status_code == 422
@@ -238,7 +308,7 @@ def test_missing_criterion_is_rejected_as_incomplete():
 def test_missing_agent_or_criteria_is_rejected_as_incomplete():
     client = fixture_client(fixture_rubric())
 
-    response = client.post(AGGREGATE_URL, json=[fixture_json("communication_full.json")])
+    response = client.post(AGGREGATE_URL, json=as_request([fixture_json("communication_full.json")]))
 
     assert response.status_code == 422
     assert "missing agent results" in response.json()["detail"]

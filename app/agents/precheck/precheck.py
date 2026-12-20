@@ -150,8 +150,20 @@ class Precheck:
         return result
 
 
-def build_precheck(llm: LLMClient, settings: Settings) -> Precheck:
-    """Composition root: the catalog fixture and the rules file."""
+def build_precheck(
+    llm: LLMClient,
+    settings: Settings,
+    rules: AgentRules | None = None,
+) -> Precheck:
+    """Composition root: the catalog fixture and the caller-supplied rules.
+
+    Pass `profile.rules` from `precheck_context(company_id)`. When omitted, the
+    shared `app/agents/rules/agent_rules.json` is used (tests without a company).
+    This module does not import `app.companies`.
+    """
     return Precheck(
-        llm, load_fixture(), load_rules(), max_tool_rounds=settings.precheck_max_tool_rounds
+        llm,
+        load_fixture(),
+        rules if rules is not None else load_rules(),
+        max_tool_rounds=settings.precheck_max_tool_rounds,
     )

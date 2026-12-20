@@ -33,3 +33,8 @@ def test_llm_and_tools_do_not_import_each_other_or_agents():
 
 def test_agents_import_tools_not_vacuous():
     assert imports_package(APP_DIR / "agents", "app.tools")
+
+
+def test_agents_do_not_import_companies_or_evaluation():
+    assert not imports_package(APP_DIR / "agents", "app.companies")
+    assert not imports_package(APP_DIR / "agents", "app.evaluation")

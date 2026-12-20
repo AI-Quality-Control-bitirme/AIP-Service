@@ -103,19 +103,25 @@ result = await pk.evaluate(transcript, AgentContext.from_precheck(precheck_resul
 - **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`. `evaluate` calls `build_prompt(transcript)` when there is no context, so a one-argument override still works for agents that never get one; an agent that gets a context needs the two-argument form.
 - **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, context data, reasons and raw answers are never logged; a rejected answer is logged with a reason that names only rubric criterion IDs.
 
+## Company configuration
+
+Evaluation is scoped to the hotel company. `company_id` on the Admin job selects `config/companies/<company_id>/`, which holds that company's `agent_rules.json` and rubric. The rules file uses the same shape as SCRUM-76's `app/agents/rules/agent_rules.json` (`call_types` + `agents_by_call_type`). Call types are the SoW / precheck set: `enquiry`, `booking`, `date_change`, `cancellation`, `complaint`. Two samples ship in the repo: `ege-mavi` (Ege Mavi Otel) and `kapadokya-konak` (Kapadokya Konak, config sample only — it has no hotel data in the Mock Hotel API / fixture catalog). Unknown company ids return 404. There is no fallback company. See [docs/company-configuration.md](docs/company-configuration.md).
+
+`precheck_context(company_id)` and `resolve_company_call(company_id, call_type)` are the company-scoped entry points. They use the profiles loaded at start-up. `build_company_precheck(llm, settings, company_id)` passes `profile.rules` into `build_precheck`; `app.agents` does not import `app.companies`. The shared `app/agents/rubric.json` (and `app.state.rubric`) remains the default for agent unit tests when no company is in play; the aggregate endpoint does not use it.
+
 ## UC08 aggregation stub
 
-POST /evaluations/{call_id}/aggregate accepts a JSON array of validated AgentResult objects. It requires one result for every agent configured in the loaded rubric, every configured criterion exactly once, and the same rubric version on every result. Schema failures, missing or duplicate agents or criteria, and stale rubric versions return 422 without a partial score.
+POST /evaluations/{call_id}/aggregate accepts JSON `{ "company_id", "call_type", "agent_results" }`. It requires one result for every agent that company's rules select for the call type, not for every agent in the rubric, and the company rubric version on every result. A cancellation that does not select sales can still be scored. Schema failures, missing or unexpected agents, and stale rubric versions return 422 without a partial score. An unknown `company_id` returns 404.
 
-The endpoint uses the scoring.weights and static scoring.mandatory_criteria from the same versioned app/agents/rubric.json used by agents. The application loads and validates this rubric when the FastAPI app is created; invalid rubric configuration prevents startup, and requests reuse that loaded version. UC13 call-type selection is not part of this stub. The communication (COM1–COM3) and product knowledge (PK1–PK2) criteria use equal weight 1.0; only COM1–COM3 are mandatory, because product knowledge is null when the call discusses no product. The rubric is draft-0.3 so a changed weight set can be versioned and results remain reproducible.
+The endpoint uses `scoring.weights` and `scoring.mandatory_criteria` from the company rubric, limited to the selected agents. At start-up the application validates `app/agents/rubric.json` and every company profile; an invalid rules file or rubric fails boot. Requests reuse those in-memory profiles. The shared agent rubric is `draft-0.3` (communication COM1–COM3 and product knowledge PK1/PK2; only COM1–COM3 are mandatory, because product knowledge is null when the call discusses no product). Company rubrics carry their own versions (`ege-mavi-1`, `kapadokya-1`) and include placeholder `sales`, `procedure` and `problem_resolution`.
 
 For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The overall score is 100 × Σ(weight × score / 5) / Σ(assessed weights). A criterion's contribution is 100 × weight × score / 5 / Σ(assessed weights). The response rounds the overall score and each displayed contribution independently to two decimal places, so summing the displayed contributions can differ slightly from the displayed overall score. A null score is non-assessed: it is excluded from the score numerator and denominator and returned as a coverage gap. If no criterion is assessed, `overall_score` is null.
 
 `coverage` is the percentage of total configured rubric weight that has an assessed score: 100 × Σ(assessed weights) / Σ(all configured weights). It complements `coverage_gaps`, which identifies the specific criteria with null scores. For a scored criterion, the request must include a non-empty reason and at least one non-empty transcript evidence ID. The aggregation endpoint has no transcript input, so it cannot confirm that an evidence ID exists; the agent-side validator checks IDs against the transcript and flags unknown IDs.
 
-review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Until SCRUM-76 provides call-type rules, the mandatory list is static.
+review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Which agents are mandatory for a call comes from the company profile; within a selected agent the mandatory criterion list is the company rubric's static list.
 
-The main rubric contains the communication and product knowledge agents. Most aggregation tests use a test-only rubric and fixtures, so they do not depend on the production weights.
+The shared agent rubric contains the communication and product knowledge agents. Company profiles add the placeholder agents each hotel actually runs. Most aggregation tests use a test-only rubric and fixtures, so they do not depend on the production weights; those tests inject that rubric and do not read a company directory.
 
 ## Health check
 
@@ -135,9 +141,15 @@ app/
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
   agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
+  agents/precheck/ precheck agent, validation, backfill
+  agents/rules/    default agent_rules.json (same shape as company files)
+  tools/           hotel data protocol, fixture catalog, tool executor
+  companies/       load config/companies/<company_id>/ into a profile at start-up
+  evaluation/      precheck and specialist entry points, both company-scoped
+config/companies/  sample hotel profiles (agent_rules.json and rubric/)
 tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 ```
 
 ## Not in this card
 
-Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, connecting the precheck to the Mock Hotel API, the other three specialist agents, call-type agent selection, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards.
+Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, connecting the precheck to the Mock Hotel API, the sales / procedure / problem_resolution specialist implementations, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards. Call-type agent selection is configured per company in `config/companies/`.

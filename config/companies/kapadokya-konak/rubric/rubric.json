@@ -1,0 +1,74 @@
+{
+  "rubric_version": "kapadokya-1",
+  "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
+  "agents": {
+    "communication": {
+      "title": "Communication",
+      "criteria": [
+        {
+          "criterion_id": "COM1",
+          "name": "Greeting",
+          "definition": "The representative greets the guest and names Kapadokya Konak before anything else.",
+          "example_fail": "Opens without the konak name."
+        },
+        {
+          "criterion_id": "COM2",
+          "name": "Politeness and clarity",
+          "definition": "The representative stays unhurried and explains the cave-room constraints in plain language.",
+          "example_fail": "Uses a clipped answer and does not explain the room."
+        }
+      ]
+    },
+    "product_knowledge": {
+      "title": "Product knowledge",
+      "requires_company_data": true,
+      "criteria": [
+        {
+          "criterion_id": "PK1",
+          "name": "Price and availability",
+          "definition": "Cave-room price and occupancy stated by the representative match the konak data for the requested dates.",
+          "example_fail": "Quotes a standard hotel-room rate the konak does not sell."
+        },
+        {
+          "criterion_id": "PK2",
+          "name": "Rate plan terms",
+          "definition": "Cave-room features, breakfast, cancellation and modification terms match the konak data.",
+          "example_fail": "Describes a standard hotel room the konak does not sell."
+        }
+      ]
+    },
+    "sales": {
+      "title": "Sales",
+      "criteria": [
+        {
+          "criterion_id": "SAL1",
+          "name": "Offer fit",
+          "definition": "Present in the rubric but not selected for this konak's call types.",
+          "example_fail": "Not used."
+        }
+      ]
+    },
+    "problem_resolution": {
+      "title": "Problem resolution",
+      "criteria": [
+        {
+          "criterion_id": "RES1",
+          "name": "Request closed",
+          "definition": "The guest leaves knowing whether the cave room is booked or what is still missing.",
+          "example_fail": "Hangs up without a yes, no, or next step."
+        }
+      ]
+    }
+  },
+  "scoring": {
+    "weights": {
+      "COM1": 2.0,
+      "COM2": 1.0,
+      "PK1": 1.0,
+      "PK2": 1.0,
+      "SAL1": 1.0,
+      "RES1": 1.0
+    },
+    "mandatory_criteria": ["COM1"]
+  }
+}
