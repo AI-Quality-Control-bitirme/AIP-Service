@@ -8,7 +8,7 @@ from app.companies.profile import CompanyProfile, load_company
 
 
 def precheck_context(company_id: str) -> CompanyProfile:
-    """Profile for the precheck. SCRUM-76 reads this instead of a global rubric path."""
+    """Profile for the precheck. build_precheck uses profile.rules, not the shared rules file."""
     return load_company(company_id)
 
 

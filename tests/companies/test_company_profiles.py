@@ -5,8 +5,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agents import load_agent
+from app.agents.precheck.rules import CALL_TYPES, load_rules
 from app.agents.transcript import Transcript
-from app.companies import MissingRulesError, UnknownCompanyError, load_company
+from app.companies import (
+    CompanyConfigError,
+    MissingRulesError,
+    UnknownCompanyError,
+    load_all_companies,
+    load_company,
+)
 from app.companies.profile import COMPANIES_DIR
 from app.evaluation import precheck_context, resolve_company_call
 from app.llm import LLMClient
@@ -40,8 +47,8 @@ def transcript() -> Transcript:
 
 
 def test_same_call_type_selects_different_agents_per_company():
-    ege = load_company("ege-mavi").agents_for("reservation")
-    konak = load_company("kapadokya-konak").agents_for("reservation")
+    ege = load_company("ege-mavi").agents_for("booking")
+    konak = load_company("kapadokya-konak").agents_for("booking")
 
     assert ege != konak
     assert "sales" in ege and "procedure" in ege
@@ -51,6 +58,37 @@ def test_same_call_type_selects_different_agents_per_company():
     konak_cancel = load_company("kapadokya-konak").agents_for("cancellation")
     assert "sales" not in ege_cancel
     assert ege_cancel != konak_cancel
+
+
+def test_sow_call_types_are_known_and_reservation_is_not():
+    profile = load_company("ege-mavi")
+    for call_type in CALL_TYPES:
+        assert profile.agents_for(call_type)
+
+    resolve_company_call("ege-mavi", "booking")
+
+    with pytest.raises(CompanyConfigError, match="unknown call type 'reservation'"):
+        profile.agents_for("reservation")
+
+    client = TestClient(create_app())
+    one = [complete_results(profile, "booking")[0].model_dump()]
+    response = client.post(
+        AGGREGATE_URL,
+        json={"company_id": "ege-mavi", "call_type": "reservation", "agent_results": one},
+    )
+    assert response.status_code == 422
+    assert "unknown call type" in response.json()["detail"]
+
+
+def test_company_rules_use_the_shared_agent_rules_shape():
+    shared = load_rules()
+    ege = load_company("ege-mavi")
+
+    assert ege.rules.agents_by_call_type == shared.agents_by_call_type
+    for company_id in ("ege-mavi", "kapadokya-konak"):
+        path = COMPANIES_DIR / company_id / "agent_rules.json"
+        company_rules = load_rules(path)
+        assert tuple(company_rules.agents_by_call_type) == CALL_TYPES
 
 
 def test_profiles_live_under_the_company_directory():
@@ -72,14 +110,29 @@ def test_missing_rules_file(tmp_path: Path):
         load_company("orphan-hotel", root=tmp_path)
 
 
+def test_load_all_companies_loads_shipped_profiles():
+    profiles = load_all_companies()
+    assert set(profiles) == {"ege-mavi", "kapadokya-konak"}
+    assert profiles["ege-mavi"].agents_for("booking")[0] == "communication"
+
+
+def test_load_all_companies_rejects_invalid_profile(tmp_path: Path):
+    (tmp_path / "bad-hotel").mkdir()
+    (tmp_path / "bad-hotel" / "agent_rules.json").write_text("{not json", encoding="utf-8")
+
+    with pytest.raises(CompanyConfigError, match="invalid rules file for company 'bad-hotel'"):
+        load_all_companies(tmp_path)
+
+
 def test_precheck_and_specialists_read_the_same_company_profile():
     precheck = precheck_context("kapadokya-konak")
     specialists = resolve_company_call("kapadokya-konak", "cancellation")
 
     assert precheck.company_id == specialists.company_id == "kapadokya-konak"
     assert precheck.rubric.rubric_version == "kapadokya-1"
-    assert specialists.agents_for("cancellation") == ("communication", "resolution")
+    assert specialists.agents_for("cancellation") == ("communication", "problem_resolution")
     assert "sales" in precheck.rubric.agents
+    assert "product_knowledge" in precheck.rubric.agents
 
 
 @pytest.mark.anyio
@@ -125,9 +178,28 @@ def test_cancellation_scores_without_the_unselected_sales_agent():
     assert response.json()["rubric_version"] == "ege-mavi-1"
     assert [agent["agent"] for agent in response.json()["agents"]] == [
         "communication",
+        "product_knowledge",
         "procedure",
-        "resolution",
+        "problem_resolution",
     ]
+
+
+def test_booking_aggregate_accepts_product_knowledge_results():
+    client = TestClient(create_app())
+    profile = load_company("ege-mavi")
+    results = [item.model_dump() for item in complete_results(profile, "booking")]
+
+    response = client.post(
+        AGGREGATE_URL,
+        json={"company_id": "ege-mavi", "call_type": "booking", "agent_results": results},
+    )
+
+    assert response.status_code == 200
+    agents = [agent["agent"] for agent in response.json()["agents"]]
+    assert "product_knowledge" in agents
+    assert "problem_resolution" in agents
+    assert "product" not in agents
+    assert "resolution" not in agents
 
 
 def test_unknown_company_on_aggregate_is_404_and_missing_id_is_422():

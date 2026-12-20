@@ -165,7 +165,7 @@ async def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     settings = Settings()
-    precheck = build_precheck(build_llm_client(settings), settings)
+    precheck = build_precheck(build_llm_client(settings), settings, company_id="ege-mavi")
 
     rows: list[Row] = []
     for cid in CALL_IDS:  # sequential: free-tier rate limits

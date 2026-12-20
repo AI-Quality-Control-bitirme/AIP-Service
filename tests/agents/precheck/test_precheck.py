@@ -8,6 +8,7 @@ import pytest
 from app.agents.errors import AgentConfigError, PrecheckOutputError
 from app.agents.precheck import Precheck, PrecheckResult, build_precheck
 from app.agents.precheck.rules import load_rules
+from app.companies import load_company
 from app.config import Settings
 from app.llm.client import LLMClient
 from app.llm.errors import LLMPermanentError
@@ -257,10 +258,22 @@ async def test_run_logs_one_summary_line(transcript, caplog):
     assert "call_type=booking" in lines[0]
 
 
-def test_build_precheck_uses_setting():
+def test_build_precheck_uses_setting_and_company_rules():
     settings = Settings(_env_file=None, llm_provider="fake", precheck_max_tool_rounds=1)
     llm = LLMClient(FakeProvider([]), timeout_s=5, max_retries=0)
-    precheck = build_precheck(llm, settings)
+    precheck = build_precheck(llm, settings, company_id="ege-mavi")
 
     assert isinstance(precheck, Precheck)
     assert precheck.max_tool_rounds == 1
+    assert precheck._rules.rules_version == "ege-mavi-rules-1"
+    assert precheck._rules.select_agents("booking") == load_company("ege-mavi").agents_for("booking")
+
+
+def test_build_precheck_uses_kapadokya_rules_not_the_shared_file():
+    settings = Settings(_env_file=None, llm_provider="fake", precheck_max_tool_rounds=1)
+    llm = LLMClient(FakeProvider([]), timeout_s=5, max_retries=0)
+    precheck = build_precheck(llm, settings, company_id="kapadokya-konak")
+
+    assert precheck._rules.select_agents("booking") == ("communication", "product_knowledge", "problem_resolution")
+    assert "sales" not in precheck._rules.select_agents("booking")
+    assert precheck._rules.select_agents("booking") != load_rules().select_agents("booking")

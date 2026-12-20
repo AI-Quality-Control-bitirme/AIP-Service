@@ -5,16 +5,19 @@ Layout (versioned by the files in the directory, not by a global rubric):
     config/companies/<company_id>/agent_rules.json
     config/companies/<company_id>/rubric/rubric.json
 
-agent_rules.json points at the rubric with a relative path. Admin sends company_id;
-this loader does not fall back to another company or to app/agents/rubric.json.
+agent_rules.json uses the same shape as app/agents/rules/agent_rules.json
+(call_types + agents_by_call_type) plus company_id, company_name and a relative
+rubric path. Admin sends company_id; this loader does not fall back to another
+company or to app/agents/rubric.json.
 """
 
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from app.agents.precheck.rules import CALL_TYPES, AgentRules
 from app.agents.rubric import Rubric, load_rubric
 from app.companies.errors import CompanyConfigError, MissingRulesError, UnknownCompanyError
 
@@ -22,49 +25,44 @@ COMPANIES_DIR = Path(__file__).resolve().parents[2] / "config" / "companies"
 _COMPANY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}")
 
 
-class AgentRulesFile(BaseModel):
+class CompanyRulesFile(BaseModel):
+    """Per-company wrapper around the shared AgentRules JSON shape."""
+
     model_config = ConfigDict(extra="forbid")
 
     company_id: str
     company_name: str = Field(min_length=1)
     rules_version: str = Field(min_length=1)
     rubric: str = Field(min_length=1)
-    call_types: dict[str, list[str]] = Field(min_length=1)
+    call_types: tuple[str, ...]
+    agents_by_call_type: dict[str, tuple[str, ...]] = Field(min_length=1)
 
     @field_validator("call_types")
     @classmethod
-    def _call_types(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
-        cleaned: dict[str, list[str]] = {}
-        for call_type, agents in value.items():
-            name = call_type.strip()
-            if not name:
-                raise ValueError("call type name is empty")
-            if not agents:
-                raise ValueError(f"call type {name!r} selects no agents")
-            if len(agents) != len(set(agents)):
-                raise ValueError(f"call type {name!r} lists an agent twice")
-            if any(not agent.strip() for agent in agents):
-                raise ValueError(f"call type {name!r} has an empty agent key")
-            cleaned[name] = list(agents)
-        return cleaned
+    def _listed_call_types(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if value != CALL_TYPES:
+            raise ValueError(f"call_types must be {list(CALL_TYPES)}")
+        return value
 
 
 @dataclass(frozen=True)
 class CompanyProfile:
     company_id: str
     company_name: str
-    rules_version: str
     rubric: Rubric
-    call_types: dict[str, tuple[str, ...]]
+    rules: AgentRules
+
+    @property
+    def rules_version(self) -> str:
+        return self.rules.rules_version
 
     def agents_for(self, call_type: str) -> tuple[str, ...]:
-        try:
-            return self.call_types[call_type]
-        except KeyError as exc:
-            known = ", ".join(sorted(self.call_types))
+        if call_type not in self.rules.agents_by_call_type:
+            known = ", ".join(sorted(self.rules.agents_by_call_type))
             raise CompanyConfigError(
                 f"unknown call type {call_type!r} for company {self.company_id!r}; known: {known}"
-            ) from exc
+            )
+        return self.rules.select_agents(call_type)
 
 
 def load_company(company_id: str, root: Path = COMPANIES_DIR) -> CompanyProfile:
@@ -74,33 +72,48 @@ def load_company(company_id: str, root: Path = COMPANIES_DIR) -> CompanyProfile:
     if not rules_path.is_file():
         raise MissingRulesError(f"missing rules file for company {company_id!r}")
     try:
-        rules = AgentRulesFile.model_validate_json(rules_path.read_text(encoding="utf-8"))
-    except ValueError as exc:
-        raise CompanyConfigError(f"invalid rules file for company {company_id!r}: {exc}") from exc
-    if rules.company_id != company_id:
-        raise CompanyConfigError(
-            f"rules file company_id {rules.company_id!r} does not match directory {company_id!r}"
+        raw = CompanyRulesFile.model_validate_json(rules_path.read_text(encoding="utf-8"))
+        rules = AgentRules(
+            rules_version=raw.rules_version,
+            agents_by_call_type=raw.agents_by_call_type,
         )
-    rubric_path = _rubric_path(company_dir, rules.rubric, company_id)
+    except (ValueError, ValidationError) as exc:
+        raise CompanyConfigError(f"invalid rules file for company {company_id!r}: {exc}") from exc
+    if raw.company_id != company_id:
+        raise CompanyConfigError(
+            f"rules file company_id {raw.company_id!r} does not match directory {company_id!r}"
+        )
+    rubric_path = _rubric_path(company_dir, raw.rubric, company_id)
     try:
         rubric = load_rubric(rubric_path)
     except (OSError, ValueError) as exc:
         raise CompanyConfigError(f"invalid rubric for company {company_id!r}: {exc}") from exc
-    call_types: dict[str, tuple[str, ...]] = {}
-    for call_type, agents in rules.call_types.items():
+    for call_type, agents in rules.agents_by_call_type.items():
         unknown = [agent for agent in agents if agent not in rubric.agents]
         if unknown:
             raise CompanyConfigError(
                 f"company {company_id!r} call type {call_type!r} selects unknown agent {unknown[0]!r}"
             )
-        call_types[call_type] = tuple(agents)
     return CompanyProfile(
         company_id=company_id,
-        company_name=rules.company_name,
-        rules_version=rules.rules_version,
+        company_name=raw.company_name,
         rubric=rubric,
-        call_types=call_types,
+        rules=rules,
     )
+
+
+def load_all_companies(root: Path = COMPANIES_DIR) -> dict[str, CompanyProfile]:
+    """Load every company profile. An invalid or empty directory fails start-up."""
+    if not root.is_dir():
+        raise CompanyConfigError(f"missing companies directory {root}")
+    profiles: dict[str, CompanyProfile] = {}
+    for path in sorted(root.iterdir()):
+        if not path.is_dir() or path.name.startswith("."):
+            continue
+        profiles[path.name] = load_company(path.name, root=root)
+    if not profiles:
+        raise CompanyConfigError("no company profiles found")
+    return profiles
 
 
 def _company_dir(company_id: str, root: Path) -> Path:

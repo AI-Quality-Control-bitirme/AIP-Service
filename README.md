@@ -105,15 +105,15 @@ result = await pk.evaluate(transcript, AgentContext.from_precheck(precheck_resul
 
 ## Company configuration
 
-Evaluation is scoped to the hotel company. `company_id` on the Admin job selects `config/companies/<company_id>/`, which holds that company's `agent_rules.json` (agents per call type) and rubric. Two samples ship in the repo: `ege-mavi` (Ege Mavi Otel) and `kapadokya-konak` (Kapadokya Konak). Unknown company ids return 404. There is no fallback company. See [docs/company-configuration.md](docs/company-configuration.md).
+Evaluation is scoped to the hotel company. `company_id` on the Admin job selects `config/companies/<company_id>/`, which holds that company's `agent_rules.json` (same shape as `app/agents/rules/agent_rules.json`) and rubric. Call types are the SoW / precheck set: `enquiry`, `booking`, `date_change`, `cancellation`, `complaint`. Two samples ship in the repo: `ege-mavi` (Ege Mavi Otel) and `kapadokya-konak` (Kapadokya Konak, config sample only — it has no hotel data in the fixture catalog). Unknown company ids return 404. There is no fallback company. See [docs/company-configuration.md](docs/company-configuration.md).
 
-Precheck uses `precheck_context(company_id)`. Specialist runs use `resolve_company_call(company_id, call_type)` and pass that rubric into `load_agent`. The shared `app/agents/rubric.json` remains the default only for the communication agent when no company is in play (agent unit tests).
+`build_precheck(llm, settings, company_id)` calls `precheck_context(company_id)` and uses that profile's `AgentRules`. Specialist runs use `resolve_company_call(company_id, call_type)` and pass that rubric into `load_agent`. The shared `app/agents/rubric.json` remains the default for agent unit tests when no company is in play.
 
 ## UC08 aggregation stub
 
 POST /evaluations/{call_id}/aggregate accepts JSON `{ "company_id", "call_type", "agent_results" }`. It requires one result for every agent that company's rules select for the call type, not for every agent in the rubric, and the company rubric version on every result. A cancellation that does not select sales can still be scored. Schema failures, missing or unexpected agents, and stale rubric versions return 422 without a partial score. An unknown `company_id` returns 404.
 
-The endpoint uses `scoring.weights` and `scoring.mandatory_criteria` from the company rubric, limited to the selected agents. The application still validates `app/agents/rubric.json` at startup so a broken default agent rubric fails fast. That shared file is `draft-0.3` and holds communication (COM1–COM3) and product knowledge (PK1–PK2). Company rubrics carry their own versions (`ege-mavi-1`, `kapadokya-1`).
+The endpoint uses `scoring.weights` and `scoring.mandatory_criteria` from the company rubric, limited to the selected agents. At start-up the application validates `app/agents/rubric.json` and every company profile; an invalid rules file or rubric fails boot. Requests reuse those in-memory profiles. The shared rubric is `draft-0.3` (communication COM1–COM3 and product knowledge PK1–PK2). Company rubrics carry their own versions (`ege-mavi-1`, `kapadokya-1`).
 
 For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The overall score is 100 × Σ(weight × score / 5) / Σ(assessed weights). A criterion's contribution is 100 × weight × score / 5 / Σ(assessed weights). The response rounds the overall score and each displayed contribution independently to two decimal places, so summing the displayed contributions can differ slightly from the displayed overall score. A null score is non-assessed: it is excluded from the score numerator and denominator and returned as a coverage gap. If no criterion is assessed, `overall_score` is null.
 
@@ -141,7 +141,10 @@ app/
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
   agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
-  companies/       load config/companies/<company_id>/ into a profile
+  agents/precheck/ precheck agent, validation, backfill
+  agents/rules/    default agent_rules.json (same shape as company files)
+  tools/           hotel data protocol, fixture catalog, tool executor
+  companies/       load config/companies/<company_id>/ into a profile at start-up
   evaluation/      precheck and specialist entry points, both company-scoped
 config/companies/  sample hotel profiles (agent_rules.json and rubric/)
 tests/             pytest tests (fixtures/ holds a synthetic sample transcript)

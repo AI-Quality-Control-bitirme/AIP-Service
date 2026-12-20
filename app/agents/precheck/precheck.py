@@ -16,13 +16,14 @@ from pydantic import BaseModel, ConfigDict
 
 from app.agents.errors import AgentConfigError, PrecheckOutputError
 from app.agents.precheck.backfill import CompanyData, Lookup, backfill
-from app.agents.precheck.rules import AgentRules, load_rules
+from app.agents.precheck.rules import AgentRules
 from app.agents.precheck.schema import ProductMatch, Stay, precheck_output_schema
 from app.agents.precheck.validation import validate_extraction
 from app.agents.prompts import format_transcript
 from app.agents.tool_loop import LoopUsage, run_tool_loop
 from app.agents.transcript import Transcript
 from app.config import Settings
+from app.evaluation.context import precheck_context
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
 from app.tools.hotel_data import HotelData, ProductSummary, load_fixture
@@ -150,8 +151,14 @@ class Precheck:
         return result
 
 
-def build_precheck(llm: LLMClient, settings: Settings) -> Precheck:
-    """Composition root: the catalog fixture and the rules file."""
+def build_precheck(llm: LLMClient, settings: Settings, company_id: str) -> Precheck:
+    """Composition root: the company's agent rules and the shared catalog fixture.
+
+    Agent selection comes from precheck_context(company_id). Hotel product data
+    still comes from the shared fixture catalog (SCRUM-77 / SCRUM-90); kapadokya-konak
+    has no catalog of its own.
+    """
+    profile = precheck_context(company_id)
     return Precheck(
-        llm, load_fixture(), load_rules(), max_tool_rounds=settings.precheck_max_tool_rounds
+        llm, load_fixture(), profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds
     )

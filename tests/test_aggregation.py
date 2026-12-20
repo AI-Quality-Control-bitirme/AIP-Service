@@ -10,7 +10,7 @@ from app.aggregation import AggregateValidationError, aggregate_agent_results
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric, load_rubric
 from app.api.evaluations import get_evaluation_profile
-from app.companies import load_company
+from app.companies import CompanyConfigError, load_company
 from app.main import create_app
 from tests.companies.results import complete_results
 
@@ -26,7 +26,7 @@ def fixture_rubric() -> Rubric:
     return load_rubric(FIXTURES / "rubric.json")
 
 
-def as_request(results, company_id="fixture-hotel", call_type="reservation"):
+def as_request(results, company_id="fixture-hotel", call_type="booking"):
     return {"company_id": company_id, "call_type": call_type, "agent_results": results}
 
 
@@ -42,14 +42,6 @@ def fixture_client(rubric: Rubric) -> TestClient:
 
 def full_agent_results() -> list[dict]:
     return [fixture_json("communication_full.json"), fixture_json("product_knowledge.json")]
-
-
-def production_agent_results() -> list[dict]:
-    """The fixture results, labelled with the production rubric version."""
-    results = full_agent_results()
-    for result in results:
-        result["rubric_version"] = "draft-0.3"
-    return results
 
 
 def test_full_coverage_combines_communication_and_product_knowledge_fixtures():
@@ -121,6 +113,42 @@ def test_application_loads_rubric_once_when_created(monkeypatch):
             assert response.status_code == 200
 
     assert load_count == 1
+
+
+def test_application_loads_companies_once_when_created(monkeypatch):
+    actual_loader = main_module.load_all_companies
+    load_count = 0
+
+    def counted_loader():
+        nonlocal load_count
+        load_count += 1
+        return actual_loader()
+
+    monkeypatch.setattr(main_module, "load_all_companies", counted_loader)
+    app = main_module.create_app()
+    profile = load_company("ege-mavi")
+    results = [item.model_dump() for item in complete_results(profile, "cancellation")]
+
+    with TestClient(app) as client:
+        for _ in range(2):
+            response = client.post(
+                AGGREGATE_URL,
+                json=as_request(results, company_id="ege-mavi", call_type="cancellation"),
+            )
+            assert response.status_code == 200
+
+    assert load_count == 1
+    assert set(app.state.companies) == {"ege-mavi", "kapadokya-konak"}
+
+
+def test_application_creation_fails_when_company_config_is_invalid(monkeypatch):
+    def fail_to_load_companies():
+        raise CompanyConfigError("invalid company configuration")
+
+    monkeypatch.setattr(main_module, "load_all_companies", fail_to_load_companies)
+
+    with pytest.raises(CompanyConfigError, match="invalid company configuration"):
+        main_module.create_app()
 
 
 def test_application_creation_fails_when_rubric_is_invalid(monkeypatch):

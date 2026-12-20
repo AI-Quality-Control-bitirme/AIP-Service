@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.aggregation import (
@@ -12,8 +12,8 @@ from app.aggregation import (
 )
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric
-from app.companies.errors import CompanyConfigError, UnknownCompanyError
-from app.evaluation.context import resolve_company_call
+from app.companies.errors import CompanyConfigError
+from app.companies.profile import CompanyProfile
 
 router = APIRouter(prefix="/evaluations", tags=["evaluations"])
 
@@ -26,15 +26,22 @@ class AggregateBody(BaseModel):
     agent_results: list[AgentResult] = Field(min_length=1)
 
 
-def get_evaluation_profile(body: AggregateBody) -> tuple[Rubric, tuple[str, ...]]:
-    """Rubric and agent roster for this company and call type. No default company."""
+def get_evaluation_profile(
+    request: Request, body: AggregateBody
+) -> tuple[Rubric, tuple[str, ...]]:
+    """Rubric and agent roster for this company and call type. No default company.
+
+    Profiles are the ones validated when the application was created.
+    """
+    companies: dict[str, CompanyProfile] = request.app.state.companies
+    profile = companies.get(body.company_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail=f"unknown company_id {body.company_id!r}")
     try:
-        profile = resolve_company_call(body.company_id, body.call_type)
-    except UnknownCompanyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        selected = profile.agents_for(body.call_type)
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return profile.rubric, profile.agents_for(body.call_type)
+    return profile.rubric, selected
 
 
 @router.post("/{call_id}/aggregate", response_model=AggregateResponse)

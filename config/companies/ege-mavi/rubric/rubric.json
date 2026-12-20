@@ -25,14 +25,21 @@
         }
       ]
     },
-    "product": {
-      "title": "Product and price",
+    "product_knowledge": {
+      "title": "Product knowledge",
+      "requires_company_data": true,
       "criteria": [
         {
-          "criterion_id": "PRD1",
-          "name": "Product accuracy",
-          "definition": "Room, price and conditions match the company product data.",
-          "example_fail": "Quotes a rate that is not in the company data."
+          "criterion_id": "PK1",
+          "name": "Price and availability",
+          "definition": "Prices, totals and availability stated by the representative match the company data for the requested dates and product.",
+          "example_fail": "Quotes the weekday price for a Saturday night."
+        },
+        {
+          "criterion_id": "PK2",
+          "name": "Rate plan terms",
+          "definition": "Room features, breakfast, cancellation and modification terms stated by the representative match the company data for the product.",
+          "example_fail": "Says a non-refundable booking can be cancelled for free."
         }
       ]
     },
@@ -58,8 +65,8 @@
         }
       ]
     },
-    "resolution": {
-      "title": "Resolution",
+    "problem_resolution": {
+      "title": "Problem resolution",
       "criteria": [
         {
           "criterion_id": "RES1",
@@ -75,7 +82,8 @@
       "COM1": 1.0,
       "COM2": 1.0,
       "COM3": 1.0,
-      "PRD1": 1.0,
+      "PK1": 1.0,
+      "PK2": 1.0,
       "PRC1": 1.0,
       "SAL1": 1.0,
       "RES1": 1.0
