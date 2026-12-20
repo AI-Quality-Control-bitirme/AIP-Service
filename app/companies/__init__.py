@@ -4,6 +4,9 @@ from app.companies.errors import CompanyConfigError, MissingRulesError, UnknownC
 from app.companies.profile import (
     COMPANIES_DIR,
     CompanyProfile,
+    get_company,
+    install_companies,
+    installed_companies,
     load_all_companies,
     load_company,
 )
@@ -18,6 +21,9 @@ __all__ = [
     "CompanyProfile",
     "MissingRulesError",
     "UnknownCompanyError",
+    "get_company",
+    "install_companies",
+    "installed_companies",
     "load_all_companies",
     "load_company",
 ]

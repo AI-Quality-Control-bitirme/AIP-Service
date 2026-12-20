@@ -22,6 +22,10 @@ class AgentRubric(BaseModel):
 
     title: str
     criteria: tuple[Criterion, ...] = Field(min_length=1)
+    # Harmless extra on main. SCRUM-84 reads this to decide whether the agent
+    # needs company data; company product_knowledge sets it true so the flag
+    # survives loading into this model.
+    requires_company_data: bool = False
 
     @model_validator(mode="after")
     def _unique_criterion_ids(self) -> "AgentRubric":

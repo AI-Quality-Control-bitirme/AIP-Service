@@ -11,6 +11,7 @@ from app.companies import (
     CompanyConfigError,
     MissingRulesError,
     UnknownCompanyError,
+    install_companies,
     load_all_companies,
     load_company,
 )
@@ -93,6 +94,17 @@ def test_company_rules_use_the_shared_agent_rules_shape():
         assert "resolution" not in data["agents_by_call_type"]["booking"]
 
 
+def test_product_knowledge_keeps_requires_company_data():
+    for company_id in ("ege-mavi", "kapadokya-konak"):
+        raw = json.loads(
+            (COMPANIES_DIR / company_id / "rubric" / "rubric.json").read_text(encoding="utf-8")
+        )
+        assert raw["agents"]["product_knowledge"]["requires_company_data"] is True
+        profile = load_company(company_id)
+        assert profile.rubric.agents["product_knowledge"].requires_company_data is True
+        assert profile.rubric.agents["communication"].requires_company_data is False
+
+
 def test_profiles_live_under_the_company_directory():
     assert (COMPANIES_DIR / "ege-mavi" / "agent_rules.json").is_file()
     assert (COMPANIES_DIR / "kapadokya-konak" / "rubric" / "rubric.json").is_file()
@@ -124,6 +136,24 @@ def test_load_all_companies_rejects_invalid_profile(tmp_path: Path):
 
     with pytest.raises(CompanyConfigError, match="invalid rules file for company 'bad-hotel'"):
         load_all_companies(tmp_path)
+
+
+def test_precheck_context_uses_installed_profiles_not_disk(monkeypatch):
+    from app.companies import profile as profile_mod
+
+    profiles = load_all_companies()
+    install_companies(profiles)
+
+    def boom(*args, **kwargs):
+        raise AssertionError("should not re-read company files from disk")
+
+    monkeypatch.setattr(profile_mod, "load_company", boom)
+    monkeypatch.setattr(profile_mod, "load_all_companies", boom)
+
+    precheck = precheck_context("ege-mavi")
+    specialists = resolve_company_call("ege-mavi", "booking")
+    assert precheck is profiles["ege-mavi"]
+    assert specialists is profiles["ege-mavi"]
 
 
 def test_precheck_and_specialists_read_the_same_company_profile():

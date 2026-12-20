@@ -103,7 +103,7 @@ result = await agent.evaluate(Transcript.model_validate(data))
 
 Evaluation is scoped to the hotel company. `company_id` on the Admin job selects `config/companies/<company_id>/`, which holds that company's `agent_rules.json` and rubric. The rules file uses the same shape as SCRUM-76's `app/agents/rules/agent_rules.json` (`call_types` + `agents_by_call_type`). Call types are the SoW / precheck set: `enquiry`, `booking`, `date_change`, `cancellation`, `complaint`. Two samples ship in the repo: `ege-mavi` (Ege Mavi Otel) and `kapadokya-konak` (Kapadokya Konak, config sample only — it has no hotel data in the Mock Hotel API / fixture catalog). Unknown company ids return 404. There is no fallback company. See [docs/company-configuration.md](docs/company-configuration.md).
 
-`precheck_context(company_id)` and `resolve_company_call(company_id, call_type)` are the company-scoped entry points. Wiring them into the precheck runner waits for SCRUM-76. The shared `app/agents/rubric.json` remains the default for agent unit tests when no company is in play.
+`precheck_context(company_id)` and `resolve_company_call(company_id, call_type)` are the company-scoped entry points. They use the profiles loaded at start-up. Wiring them into the precheck runner waits for SCRUM-76: the composition root should pass `profile.rules` in, and `app.agents` must not import `app.companies`. The shared `app/agents/rubric.json` (and `app.state.rubric`) remains the default for agent unit tests when no company is in play; the aggregate endpoint does not use it.
 
 ## UC08 aggregation stub
 

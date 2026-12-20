@@ -32,6 +32,7 @@ def get_evaluation_profile(
     """Rubric and agent roster for this company and call type. No default company.
 
     Profiles are the ones validated when the application was created.
+    This does not use app.state.rubric (the shared test-default rubric).
     """
     companies: dict[str, CompanyProfile] = request.app.state.companies
     profile = companies.get(body.company_id)

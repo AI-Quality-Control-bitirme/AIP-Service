@@ -8,6 +8,11 @@ TODO(SCRUM-76): replace CALL_TYPES, AGENT_KEYS and AgentRules with
 `from app.agents.precheck.rules import CALL_TYPES, AGENT_KEYS, AgentRules`
 so there is one implementation. Keep company JSON on this shape so the files
 compose when that PR merges.
+
+When this copy goes, import AgentRules from precheck into companies — never
+the other way. `app.agents` must not import `app.companies` or
+`app.evaluation`. The composition root (create_app / the job runner) resolves
+the company and passes `profile.rules` into `build_precheck`.
 """
 
 from pydantic import BaseModel, ConfigDict, model_validator

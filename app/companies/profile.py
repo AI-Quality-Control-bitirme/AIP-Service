@@ -65,6 +65,9 @@ class CompanyProfile:
         return self.rules.select_agents(call_type)
 
 
+_installed: dict[str, CompanyProfile] | None = None
+
+
 def load_company(company_id: str, root: Path = COMPANIES_DIR) -> CompanyProfile:
     """Load the profile for company_id. Unknown ids and missing rules raise."""
     company_dir = _company_dir(company_id, root)
@@ -100,6 +103,28 @@ def load_company(company_id: str, root: Path = COMPANIES_DIR) -> CompanyProfile:
         rubric=rubric,
         rules=rules,
     )
+
+
+def install_companies(profiles: dict[str, CompanyProfile]) -> None:
+    """Remember the start-up profiles. Runners read these instead of disk."""
+    global _installed
+    _installed = profiles
+
+
+def installed_companies() -> dict[str, CompanyProfile]:
+    """Profiles validated at start-up, or a one-time load if the app is not up."""
+    global _installed
+    if _installed is None:
+        _installed = load_all_companies()
+    return _installed
+
+
+def get_company(company_id: str) -> CompanyProfile:
+    """Look up a start-up profile. Unknown ids do not fall back to another hotel."""
+    profile = installed_companies().get(company_id)
+    if profile is None:
+        raise UnknownCompanyError(f"unknown company_id {company_id!r}")
+    return profile
 
 
 def load_all_companies(root: Path = COMPANIES_DIR) -> dict[str, CompanyProfile]:

@@ -27,6 +27,7 @@
     },
     "product_knowledge": {
       "title": "Product knowledge",
+      "requires_company_data": true,
       "criteria": [
         {
           "criterion_id": "PK1",
