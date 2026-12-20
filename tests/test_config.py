@@ -119,3 +119,11 @@ def test_invalid_llm_settings_are_rejected(monkeypatch, name, value):
 
     with pytest.raises(ValidationError):
         make_settings()
+
+
+def test_precheck_max_tool_rounds_default_and_limits(monkeypatch):
+    clear_env(monkeypatch, ("PRECHECK_MAX_TOOL_ROUNDS",))
+    assert make_settings().precheck_max_tool_rounds == 3
+    assert make_settings(precheck_max_tool_rounds=0).precheck_max_tool_rounds == 0
+    with pytest.raises(ValidationError):
+        make_settings(precheck_max_tool_rounds=4)

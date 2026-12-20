@@ -1,0 +1,75 @@
+"""Precheck result models and the output schema sent to the LLM.
+
+The schema gives the shape only (flat, all fields required). Dates are plain strings
+there; their format and the IDs are checked in validation.py.
+"""
+
+from collections.abc import Sequence
+from datetime import date
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from app.agents.precheck.rules import CALL_TYPES
+
+
+class ProductMatch(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    mention: str
+    product_id: str | None
+    evidence_segment_ids: tuple[str, ...]
+
+
+class Stay(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    arrival_date: date | None
+    departure_date: date | None
+
+
+class PrecheckExtraction(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    call_type: str | None
+    call_type_evidence_segment_ids: tuple[str, ...]
+    products: tuple[ProductMatch, ...]
+    stay: Stay
+    flags: tuple[str, ...]
+
+
+def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
+    """Shape only, for the provider's structured output. The rules are checked in validation."""
+    segment_ids = {"type": "array", "items": {"type": "string"}}
+    return {
+        "type": "object",
+        "properties": {
+            "call_type": _nullable({"type": "string", "enum": list(CALL_TYPES)}),
+            "call_type_evidence_segment_ids": segment_ids,
+            "products": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "mention": {"type": "string"},
+                        "product_id": _nullable({"type": "string", "enum": list(product_ids)}),
+                        "evidence_segment_ids": segment_ids,
+                    },
+                    "required": ["mention", "product_id", "evidence_segment_ids"],
+                },
+            },
+            "stay": {
+                "type": "object",
+                "properties": {
+                    "arrival_date": _nullable({"type": "string"}),
+                    "departure_date": _nullable({"type": "string"}),
+                },
+                "required": ["arrival_date", "departure_date"],
+            },
+        },
+        "required": ["call_type", "call_type_evidence_segment_ids", "products", "stay"],
+    }
