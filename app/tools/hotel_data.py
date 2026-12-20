@@ -10,6 +10,10 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
 from pydantic import BaseModel, ConfigDict
 
 CATALOG_FILE = Path(__file__).parent / "data" / "catalog.json"
@@ -150,3 +154,83 @@ class FixtureHotelData:
 
 def load_fixture(path: Path = CATALOG_FILE) -> FixtureHotelData:
     return FixtureHotelData(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _without_version(body: dict[str, Any]) -> dict[str, Any]:
+    data = dict(body)
+    data.pop("data_version", None)
+    return data
+
+
+class HttpHotelData:
+    """HotelData served by the Mock Hotel API."""
+
+    def __init__(self, base_url: str, *, company_name: str, timeout_s: float = 10) -> None:
+        self._base_url = base_url.rstrip("/")
+        self.company_name = company_name
+        self._timeout_s = timeout_s
+        listing = self._get("/v1/products")
+        self.catalog_version = str(listing.get("data_version") or "v1")
+
+    def _get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        url = f"{self._base_url}{path}"
+        if params:
+            url = f"{url}?{urlencode(params)}"
+        try:
+            with urlopen(url, timeout=self._timeout_s) as response:
+                body = json.loads(response.read().decode())
+        except HTTPError as exc:
+            raw = exc.read().decode()
+            if exc.code == 404:
+                try:
+                    detail = json.loads(raw).get("detail", raw)
+                except json.JSONDecodeError:
+                    detail = raw
+                raise ToolError(str(detail)) from exc
+            raise RuntimeError(f"Mock Hotel API HTTP {exc.code}") from exc
+        except URLError as exc:
+            raise RuntimeError(f"Mock Hotel API unreachable: {exc}") from exc
+        if not isinstance(body, dict):
+            raise RuntimeError("Mock Hotel API returned an unexpected body")
+        return body
+
+    async def list_products(self) -> tuple[ProductSummary, ...]:
+        products = self._get("/v1/products").get("products") or []
+        return tuple(
+            ProductSummary(
+                product_id=item["product_id"],
+                room_name=item["room_name"],
+                rate_plan_name=item["rate_plan_name"],
+            )
+            for item in products
+        )
+
+    async def get_product(self, product_id: str) -> dict[str, Any]:
+        return _without_version(self._get(f"/v1/products/{product_id}"))
+
+    async def get_availability(
+        self, product_id: str, arrival: date, departure: date
+    ) -> dict[str, Any]:
+        return _without_version(
+            self._get(
+                f"/v1/products/{product_id}/availability",
+                params={
+                    "arrival_date": arrival.isoformat(),
+                    "departure_date": departure.isoformat(),
+                },
+            )
+        )
+
+    async def get_procedure(self, call_type: str) -> dict[str, Any]:
+        return _without_version(self._get(f"/v1/procedures/{call_type}"))
+
+
+def load_hotel() -> HotelData:
+    from app.config import get_settings
+
+    settings = get_settings()
+    if settings.mock_hotel_url:
+        return HttpHotelData(
+            settings.mock_hotel_url, company_name=settings.hotel_company_name
+        )
+    return load_fixture()

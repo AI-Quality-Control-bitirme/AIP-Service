@@ -12,10 +12,22 @@ from app.aggregation import (
 )
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric
-from app.companies.errors import CompanyConfigError
+from app.agents.transcript import Transcript
+from app.companies.errors import CompanyConfigError, UnknownCompanyError
 from app.companies.profile import CompanyProfile
+from app.config import get_settings
+from app.evaluation.run import evaluate_call
+from app.llm.factory import build_llm_client
 
 router = APIRouter(prefix="/evaluations", tags=["evaluations"])
+
+
+class EvaluateBody(BaseModel):
+    """Admin → AIP: transcript plus the company that owns the call."""
+
+    company_id: str = Field(min_length=1)
+    correlation_id: str | None = None
+    transcript: Transcript
 
 
 class AggregateBody(BaseModel):
@@ -43,6 +55,32 @@ def get_evaluation_profile(
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return profile.rubric, selected
+
+
+@router.post("/{call_id}")
+async def evaluate_uploaded_call(call_id: str, body: EvaluateBody) -> dict:
+    """Score one transcribed call with the company's agents and the hotel catalog."""
+    settings = get_settings()
+    if settings.llm_provider != "gemini":
+        raise HTTPException(
+            status_code=503,
+            detail="LLM_PROVIDER=gemini and GEMINI_API_KEY are required for a real evaluation",
+        )
+    try:
+        return await evaluate_call(
+            call_id=call_id,
+            company_id=body.company_id,
+            transcript=body.transcript,
+            llm=build_llm_client(settings),
+            settings=settings,
+            correlation_id=body.correlation_id,
+        )
+    except UnknownCompanyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CompanyConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/{call_id}/aggregate", response_model=AggregateResponse)

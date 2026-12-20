@@ -25,7 +25,7 @@ from app.agents.transcript import Transcript
 from app.config import Settings
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.hotel_data import HotelData, ProductSummary, load_fixture
+from app.tools.hotel_data import HotelData, ProductSummary, load_hotel
 
 logger = logging.getLogger("app.agents")
 
@@ -163,7 +163,7 @@ def build_precheck(
     """
     return Precheck(
         llm,
-        load_fixture(),
+        load_hotel(),
         rules if rules is not None else load_rules(),
         max_tool_rounds=settings.precheck_max_tool_rounds,
     )
