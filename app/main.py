@@ -14,7 +14,7 @@ def create_app() -> FastAPI:
         description="Precheck, specialist agents, validation and scoring for recorded hotel reservation calls.",
         version=__version__,
     )
-    # Shared draft-0.2 rubric: fail-fast on an invalid default, and the default
+    # Shared draft-0.3 rubric: fail-fast on an invalid default, and the default
     # for load_agent() / agent unit tests when no company is in play. The
     # aggregate endpoint uses the company rubric from app.state.companies.
     app.state.rubric = load_rubric()

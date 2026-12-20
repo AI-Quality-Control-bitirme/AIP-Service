@@ -28,9 +28,9 @@ All company profiles are loaded and validated when the application starts. An in
 
 Specialist runners call `resolve_company_call(company_id, call_type)` and then `load_agent(agent, llm, rubric=profile.rubric)` only for agents in `profile.agents_for(call_type)`.
 
-TODO(SCRUM-76): the composition root should call `precheck_context(company_id)` and pass `profile.rules` into `build_precheck`. `app.agents` must not import `app.companies` or `app.evaluation`. Do not open a global `app/agents/rules/agent_rules.json` as if it belonged to the call.
+`build_company_precheck(llm, settings, company_id)` calls `precheck_context` and passes `profile.rules` into `build_precheck`. `app.agents` does not import `app.companies` or `app.evaluation`. Do not open a global `app/agents/rules/agent_rules.json` as if it belonged to the call.
 
-TODO(SCRUM-76): `kapadokya-konak` has no Mock Hotel API / fixture catalog. Until it has its own hotel data, precheck would fetch Ege Mavi products and product knowledge would be scored against another hotel. Either give companies without a catalog an empty data source, or drop `product_knowledge` from Kapadokya's rules.
+TODO: `kapadokya-konak` has no Mock Hotel API / fixture catalog. Until it has its own hotel data, precheck would fetch Ege Mavi products and product knowledge would be scored against another hotel. Either give companies without a catalog an empty data source, or drop `product_knowledge` from Kapadokya's rules.
 
 ## On-disk layout
 

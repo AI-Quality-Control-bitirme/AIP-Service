@@ -9,9 +9,19 @@ from app.llm.errors import (
     LLMTransientError,
 )
 from app.llm.provider import LLMProvider
-from app.llm.types import LLMRequest, LLMResponse, ProviderOutput
+from app.llm.types import (
+    AssistantMessage,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    ProviderOutput,
+    ToolCall,
+    ToolResultMessage,
+    ToolSpec,
+)
 
 __all__ = [
+    "AssistantMessage",
     "LLMClient",
     "LLMError",
     "LLMPermanentError",
@@ -21,5 +31,9 @@ __all__ = [
     "LLMRetriesExhaustedError",
     "LLMTimeoutError",
     "LLMTransientError",
+    "Message",
     "ProviderOutput",
+    "ToolCall",
+    "ToolResultMessage",
+    "ToolSpec",
 ]

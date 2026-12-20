@@ -6,8 +6,10 @@ from fastapi.testclient import TestClient
 
 from app.agents import load_agent
 from app.agents.transcript import Transcript
+from app.agents.precheck.rules import AgentRules as SharedAgentRules, load_rules
 from app.companies import (
     CALL_TYPES,
+    AgentRules,
     CompanyConfigError,
     MissingRulesError,
     UnknownCompanyError,
@@ -16,7 +18,8 @@ from app.companies import (
     load_company,
 )
 from app.companies.profile import COMPANIES_DIR
-from app.evaluation import precheck_context, resolve_company_call
+from app.config import Settings
+from app.evaluation import build_company_precheck, precheck_context, resolve_company_call
 from app.llm import LLMClient
 from app.llm.providers.fake import FakeProvider
 from app.main import create_app
@@ -83,7 +86,9 @@ def test_sow_call_types_are_known_and_reservation_is_not():
 
 def test_company_rules_use_the_shared_agent_rules_shape():
     ege = load_company("ege-mavi")
-    assert tuple(ege.rules.agents_by_call_type) == CALL_TYPES
+    shared = load_rules()
+    assert AgentRules is SharedAgentRules
+    assert ege.rules.agents_by_call_type == shared.agents_by_call_type
     for company_id in ("ege-mavi", "kapadokya-konak"):
         data = json.loads((COMPANIES_DIR / company_id / "agent_rules.json").read_text(encoding="utf-8"))
         assert data["call_types"] == list(CALL_TYPES)
@@ -154,6 +159,14 @@ def test_precheck_context_uses_installed_profiles_not_disk(monkeypatch):
     specialists = resolve_company_call("ege-mavi", "booking")
     assert precheck is profiles["ege-mavi"]
     assert specialists is profiles["ege-mavi"]
+
+
+def test_build_company_precheck_passes_profile_rules():
+    profile = precheck_context("ege-mavi")
+    settings = Settings(_env_file=None, llm_provider="fake", precheck_max_tool_rounds=1)
+    llm = LLMClient(FakeProvider([]), timeout_s=5, max_retries=0)
+    runner = build_company_precheck(llm, settings, "ege-mavi")
+    assert runner._rules is profile.rules
 
 
 def test_precheck_and_specialists_read_the_same_company_profile():
