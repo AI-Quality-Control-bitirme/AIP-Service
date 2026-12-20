@@ -27,12 +27,16 @@ class Settings(BaseSettings):
     # Precheck (app/agents/precheck): rounds in which the LLM may call hotel tools.
     precheck_max_tool_rounds: int = Field(default=3, ge=0, le=3)
 
+    # When set, precheck reads the Mock Hotel API instead of the local fixture.
+    mock_hotel_url: str | None = None
+    hotel_company_name: str = "Adempira İstanbul / Kaz Dağları"
+
     @field_validator("log_level", "llm_provider", mode="before")
     @classmethod
     def _lowercase(cls, value: object) -> object:
         return value.lower() if isinstance(value, str) else value
 
-    @field_validator("gemini_api_key", mode="before")
+    @field_validator("gemini_api_key", "mock_hotel_url", mode="before")
     @classmethod
     def _empty_key_is_unset(cls, value: object) -> object:
         # .env.example ships "GEMINI_API_KEY=", which must mean "no key", not an empty key.
