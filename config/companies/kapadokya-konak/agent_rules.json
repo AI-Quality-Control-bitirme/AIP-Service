@@ -1,0 +1,14 @@
+{
+  "company_id": "kapadokya-konak",
+  "company_name": "Kapadokya Konak",
+  "rules_version": "kapadokya-rules-1",
+  "rubric": "rubric/rubric.json",
+  "call_types": ["enquiry", "booking", "date_change", "cancellation", "complaint"],
+  "agents_by_call_type": {
+    "enquiry": ["communication", "product_knowledge", "problem_resolution"],
+    "booking": ["communication", "product_knowledge", "problem_resolution"],
+    "date_change": ["communication", "problem_resolution"],
+    "cancellation": ["communication", "problem_resolution"],
+    "complaint": ["communication", "problem_resolution"]
+  }
+}

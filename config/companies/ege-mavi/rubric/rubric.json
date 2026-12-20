@@ -1,0 +1,92 @@
+{
+  "rubric_version": "ege-mavi-1",
+  "scale": "0 = not met, 5 = fully met, null = cannot be assessed or does not apply",
+  "agents": {
+    "communication": {
+      "title": "Communication",
+      "criteria": [
+        {
+          "criterion_id": "COM1",
+          "name": "Greeting",
+          "definition": "The representative greets the customer and introduces Ege Mavi Otel and themselves.",
+          "example_fail": "Answers with just 'Alo' or 'Evet?'."
+        },
+        {
+          "criterion_id": "COM2",
+          "name": "Politeness and clarity",
+          "definition": "The representative is polite, clear and does not dismiss or interrupt the customer.",
+          "example_fail": "Short, dismissive answers such as 'Bilmiyorum, ben bakmıyorum.'"
+        },
+        {
+          "criterion_id": "COM3",
+          "name": "Closing",
+          "definition": "The representative closes the call properly: asks whether there is anything else, thanks the customer and says goodbye.",
+          "example_fail": "Ends the call with a single 'Tamam.'"
+        }
+      ]
+    },
+    "product_knowledge": {
+      "title": "Product knowledge",
+      "criteria": [
+        {
+          "criterion_id": "PK1",
+          "name": "Price and availability",
+          "definition": "Prices, totals and availability stated by the representative match the company data for the requested dates and product.",
+          "example_fail": "Quotes the weekday price for a Saturday night."
+        },
+        {
+          "criterion_id": "PK2",
+          "name": "Rate plan terms",
+          "definition": "Room features, breakfast, cancellation and modification terms stated by the representative match the company data for the product.",
+          "example_fail": "Says a non-refundable booking can be cancelled for free."
+        }
+      ]
+    },
+    "procedure": {
+      "title": "Procedure",
+      "criteria": [
+        {
+          "criterion_id": "PRC1",
+          "name": "Mandatory steps",
+          "definition": "The representative follows the company's mandatory procedure steps for this call type.",
+          "example_fail": "Skips the required identity or confirmation step."
+        }
+      ]
+    },
+    "sales": {
+      "title": "Sales",
+      "criteria": [
+        {
+          "criterion_id": "SAL1",
+          "name": "Offer fit",
+          "definition": "The representative asks what the guest needs and offers a fitting alternative without pressure.",
+          "example_fail": "Pushes a room the guest already refused."
+        }
+      ]
+    },
+    "problem_resolution": {
+      "title": "Problem resolution",
+      "criteria": [
+        {
+          "criterion_id": "RES1",
+          "name": "Request closed",
+          "definition": "The guest's request is answered or the remaining step is stated.",
+          "example_fail": "Ends without answering the question that was asked."
+        }
+      ]
+    }
+  },
+  "scoring": {
+    "weights": {
+      "COM1": 1.0,
+      "COM2": 1.0,
+      "COM3": 1.0,
+      "PK1": 1.0,
+      "PK2": 1.0,
+      "PRC1": 1.0,
+      "SAL1": 1.0,
+      "RES1": 1.0
+    },
+    "mandatory_criteria": ["COM1", "COM2", "COM3"]
+  }
+}
