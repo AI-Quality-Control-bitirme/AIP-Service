@@ -6,6 +6,7 @@ from datetime import date
 from app.agents import AgentContext, SpecialistAgent, Transcript
 from app.agents.errors import AgentError, AgentOutputError, PrecheckOutputError
 from app.agents.precheck import Precheck
+from app.agents.precheck.spelling import apply_corrections
 from app.aggregation import AggregateResponse, aggregate_agent_results
 from app.companies import CompanyProfile
 from app.config import Settings
@@ -14,6 +15,26 @@ from app.llm.errors import LLMError
 from app.tools.ota_data import HttpOtaData
 
 logger = logging.getLogger("app.evaluation")
+
+# Lookups that a criterion is scored against. Precheck makes these calls; the
+# specialist agent then judges the transcript with that company data.
+CRITERION_TOOLS: dict[str, tuple[str, ...]] = {
+    "COM1": ("get_hotel", "get_product"),
+    "PK1": ("get_product", "get_availability"),
+    "PK2": ("get_product", "get_hotel"),
+    "PRC1": ("get_procedure",),
+    "PRC2": ("get_procedure",),
+    "PRC3": ("get_procedure",),
+    "SAL1": ("get_product", "get_availability"),
+    "SAL2": ("get_product", "get_availability"),
+    "RES1": ("get_procedure",),
+    "RES2": ("get_procedure",),
+}
+
+
+def _tools_for_criterion(criterion_id: str, tool_calls: list[dict]) -> list[dict]:
+    wanted = CRITERION_TOOLS.get(criterion_id, ())
+    return [item for item in tool_calls if item.get("tool") in wanted]
 
 
 async def evaluate_call(
@@ -25,6 +46,7 @@ async def evaluate_call(
     settings: Settings,
     correlation_id: str | None = None,
     call_date: date | None = None,
+    product_id: str | None = None,
 ) -> dict:
     """Uses one profile from start to end, so an edit made during the run cannot mix two versions."""
     ota = HttpOtaData(
@@ -36,18 +58,23 @@ async def evaluate_call(
     precheck = Precheck(llm, ota, profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds)
     try:
         checked = await precheck.run(
-            transcript, call_date=call_date, correlation_id=correlation_id
+            transcript, call_date=call_date, correlation_id=correlation_id, product_id=product_id
         )
     except (PrecheckOutputError, LLMError, AgentError) as exc:
         raise RuntimeError(f"precheck failed: {exc}") from exc
 
+    transcript = apply_corrections(transcript, checked.transcript_corrections)
     ivr = set(checked.ivr_segment_ids)
     live = tuple(s for s in transcript.segments if s.segment_id not in ivr)
+    tool_calls = [record.model_dump(mode="json") for record in checked.tool_calls]
+    corrections = [item.model_dump(mode="json") for item in checked.transcript_corrections]
     if not live:
         return {
             "config_version": profile.config_version, "customer_errors": [],
             "call_id": call_id, "call_type": None, "ivr_segment_ids": list(checked.ivr_segment_ids),
             "overall_score": None, "review_required": True, "agents": [],
+            "tool_calls": tool_calls,
+            "transcript_corrections": corrections,
         }
     transcript = Transcript(call_id=transcript.call_id, segments=live)
     call_type = checked.call_type or "enquiry"
@@ -87,6 +114,8 @@ async def evaluate_call(
         "overall_score": scored.overall_score,
         "review_required": scored.review_required,
         "customer_errors": [error.model_dump(mode="json") for error in checked.customer_errors],
+        "tool_calls": tool_calls,
+        "transcript_corrections": corrections,
         "agents": [
             {
                 "agent": echo.agent,
@@ -97,6 +126,7 @@ async def evaluate_call(
                         "weight": profile.rubric.scoring.weights[criterion.criterion_id],
                         "evidence_segment_ids": list(criterion.evidence_segment_ids),
                         "issues": list(criterion.issues),
+                        "tools_used": _tools_for_criterion(criterion.criterion_id, tool_calls),
                     }
                     for criterion in echo.criteria
                 ],
