@@ -1,13 +1,15 @@
-"""Backfill: make sure every mandatory hotel lookup exists after the LLM's own tool calls.
+"""Backfill: make sure every mandatory OTA lookup exists after the LLM's own tool calls.
 
-The lookups are get_product and get_availability for each matched product, and
-get_procedure for the call type. A successful LLM lookup with the same arguments is
+The lookups are get_product and get_availability for each matched product, get_hotel for
+each of their hotels when the company gave an address for it, and get_procedure for the
+call type. A successful LLM lookup with the same arguments is
 reused; a missing one is run once (caller "precheck:backfill"). Each lookup ends as
 ok, failed (with a flag) or skipped (missing input). Successful LLM lookups that match
 no mandatory lookup are returned as extra lookups. Flags name the tool and ID only.
 """
 
 import json
+from collections.abc import Mapping
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -38,6 +40,7 @@ class CompanyData(BaseModel):
 
     products: tuple[Lookup, ...]
     availability: tuple[Lookup, ...]
+    hotels: tuple[Lookup, ...] = ()
     procedure: Lookup | None
 
 
@@ -58,10 +61,10 @@ def _from_record(record: ToolRecord, args: dict[str, Any]) -> Lookup:
 
 
 async def backfill(
-    extraction: PrecheckExtraction, executor: ToolExecutor
+    extraction: PrecheckExtraction, executor: ToolExecutor, hotel_ids: Mapping[str, str | None]
 ) -> tuple[CompanyData, tuple[Lookup, ...], tuple[str, ...]]:
     """Return the company data, the extra lookups and the flags. Uses only the records
-    the executor holds when called, so it must be a per-run executor."""
+    the executor holds when called, so it must be a per-run executor. `hotel_ids`: hotel of each product."""
     llm_records = executor.records
     reusable: dict[tuple[str, str], ToolRecord] = {}
     for record in llm_records:
@@ -105,6 +108,13 @@ async def backfill(
             }
             availability.append(await lookup("get_availability", args, f"product_id {pid}"))
 
+    hotels: list[Lookup] = []
+    if "get_hotel" in executor.tools and product_ids:
+        wanted_hotels = dict.fromkeys(hotel_id for pid in product_ids if (hotel_id := hotel_ids.get(pid)))
+        hotels = [await lookup("get_hotel", {"hotel_id": hid}, f"hotel_id {hid}") for hid in wanted_hotels]
+        if not hotels:
+            flags.append("get_hotel: skipped, hotel ID unknown")
+
     procedure = None
     if extraction.call_type is not None:
         procedure = await lookup(
@@ -114,4 +124,7 @@ async def backfill(
     extra = tuple(
         _from_record(r, r.args) for r in llm_records if r.ok and _key(r.tool, r.args) not in wanted
     )
-    return CompanyData(products=tuple(products), availability=tuple(availability), procedure=procedure), extra, tuple(flags)
+    data = CompanyData(
+        products=tuple(products), availability=tuple(availability), hotels=tuple(hotels), procedure=procedure
+    )
+    return data, extra, tuple(flags)

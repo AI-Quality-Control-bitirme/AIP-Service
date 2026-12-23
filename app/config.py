@@ -24,23 +24,33 @@ class Settings(BaseSettings):
     llm_timeout_s: float = Field(default=30, gt=0)
     llm_max_retries: int = Field(default=3, ge=0, le=3)
 
-    # Precheck (app/agents/precheck): rounds in which the LLM may call hotel tools.
+    # Precheck (app/agents/precheck): rounds in which the LLM may call OTA tools.
     precheck_max_tool_rounds: int = Field(default=3, ge=0, le=3)
 
-    # When set, precheck reads the Mock Hotel API instead of the local fixture.
-    mock_hotel_url: str | None = None
-    hotel_company_name: str = "Adempira İstanbul / Kaz Dağları"
+    # Company settings come from Admin-Backend (SCRUM-96). Both are needed for an evaluation.
+    admin_service_url: str | None = None
+    service_token: SecretStr | None = None
+
+    # Company admins type the addresses of their OTA API. One inside our own network is refused,
+    # except these "host:port" values, separated by commas (the mock OTA API in development).
+    ota_private_hosts: str = ""
+    # Seconds one request to the OTA API may take. A timeout ends the evaluation.
+    ota_timeout_s: float = Field(default=10, gt=0)
 
     @field_validator("log_level", "llm_provider", mode="before")
     @classmethod
     def _lowercase(cls, value: object) -> object:
         return value.lower() if isinstance(value, str) else value
 
-    @field_validator("gemini_api_key", "mock_hotel_url", mode="before")
+    @field_validator("gemini_api_key", "admin_service_url", "service_token", mode="before")
     @classmethod
     def _empty_key_is_unset(cls, value: object) -> object:
         # .env.example ships "GEMINI_API_KEY=", which must mean "no key", not an empty key.
         return None if isinstance(value, str) and not value.strip() else value
+
+    @property
+    def allowed_private_hosts(self) -> frozenset[str]:
+        return frozenset(item.strip().lower() for item in self.ota_private_hosts.split(",") if item.strip())
 
     @model_validator(mode="after")
     def _gemini_needs_a_key(self) -> "Settings":

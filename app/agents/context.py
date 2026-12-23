@@ -5,6 +5,8 @@ matched products, the stay, the company data and the extra lookups. Everything e
 PrecheckResult (raw text, tool records, usage, flags) stays with the precheck.
 """
 
+from collections.abc import Sequence
+
 from pydantic import BaseModel, ConfigDict
 
 from app.agents.precheck.backfill import CompanyData, Lookup
@@ -31,3 +33,23 @@ class AgentContext(BaseModel):
             company_data=result.company_data,
             extra_lookups=result.extra_lookups,
         )
+
+    @property
+    def lookups(self) -> tuple[Lookup, ...]:
+        data = self.company_data
+        return (
+            *data.products, *data.availability, *data.hotels, *((data.procedure,) if data.procedure else ()), *self.extra_lookups,
+        )
+
+    def limited_to(self, tools: Sequence[str]) -> "AgentContext":
+        """The same call with only the lookups of these tools."""
+        data = self.company_data
+        return self.model_copy(update={
+            "company_data": CompanyData(
+                products=tuple(x for x in data.products if x.tool in tools),
+                availability=tuple(x for x in data.availability if x.tool in tools),
+                hotels=tuple(x for x in data.hotels if x.tool in tools),
+                procedure=data.procedure if data.procedure and data.procedure.tool in tools else None,
+            ),
+            "extra_lookups": tuple(x for x in self.extra_lookups if x.tool in tools),
+        })

@@ -1,10 +1,7 @@
 """Company rules: which specialist agents run for each call type.
 
-The keys are fixed here and checked when the file is loaded. They are not checked
-against rubric.json: a rule may name an agent whose rubric does not exist yet.
+The keys are fixed here and checked when the settings are read.
 """
-
-from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -16,8 +13,6 @@ AGENT_KEYS: tuple[str, ...] = (
     "procedure",
     "problem_resolution",
 )
-
-RULES_FILE = Path(__file__).parent.parent / "rules" / "agent_rules.json"
 
 
 class AgentRules(BaseModel):
@@ -47,7 +42,3 @@ class AgentRules(BaseModel):
             # Null call type selects no agents (Can, 2026-12-10, provisional): see docs/superpowers/specs/2026-12-10-precheck-tool-calling-design.md
             return ()
         return self.agents_by_call_type[call_type]
-
-
-def load_rules(path: Path = RULES_FILE) -> AgentRules:
-    return AgentRules.model_validate_json(path.read_text(encoding="utf-8"))

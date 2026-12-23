@@ -21,13 +21,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # `python scripts/x.py` puts scripts/ first
 
 from app.agents.errors import AgentOutputError
-from app.agents.precheck import PrecheckResult, build_precheck
+from app.agents.precheck import Precheck, PrecheckResult
 from app.agents.precheck.backfill import BACKFILL_CALLER
+from app.agents.precheck.rules import CALL_TYPES, AgentRules
 from app.agents.tool_loop import LoopUsage
 from app.agents.transcript import Transcript
 from app.config import Settings
 from app.llm.errors import LLMError
 from app.llm.factory import build_llm_client
+from app.tools.ota_data import load_fixture
 
 CALL_IDS = tuple(f"T{i:02d}" for i in range(1, 9))
 DEFAULT_DATA = Path("../scrum-28-test/data")
@@ -165,7 +167,11 @@ async def main(argv: Sequence[str] | None = None) -> int:
             return 1
 
     settings = Settings()
-    precheck = build_precheck(build_llm_client(settings), settings)
+    # The report measures the precheck only, so no specialist agent is selected.
+    rules = AgentRules(rules_version="none", agents_by_call_type=dict.fromkeys(CALL_TYPES, ()))
+    precheck = Precheck(
+        build_llm_client(settings), load_fixture(), rules, max_tool_rounds=settings.precheck_max_tool_rounds
+    )
 
     rows: list[Row] = []
     for cid in CALL_IDS:  # sequential: free-tier rate limits

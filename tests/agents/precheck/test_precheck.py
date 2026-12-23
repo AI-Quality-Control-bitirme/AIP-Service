@@ -6,14 +6,14 @@ from pathlib import Path
 import pytest
 
 from app.agents.errors import AgentConfigError, PrecheckOutputError
-from app.agents.precheck import Precheck, PrecheckResult, build_precheck
-from app.agents.precheck.rules import load_rules
+from app.agents.precheck import Precheck, PrecheckResult
 from app.config import Settings
 from app.llm.client import LLMClient
 from app.llm.errors import LLMPermanentError
 from app.llm.providers.fake import FakeProvider
 from app.llm.types import ProviderOutput, ToolCall
-from app.tools.hotel_data import load_fixture
+from app.tools.ota_data import load_fixture
+from tests.support import profile
 
 pytestmark = pytest.mark.anyio
 
@@ -41,7 +41,7 @@ def calls(*calls: ToolCall) -> ProviderOutput:
 def make(responses, **kwargs):
     provider = FakeProvider(responses)
     llm = LLMClient(provider, timeout_s=5, max_retries=0)
-    return provider, Precheck(llm, load_fixture(), load_rules(), **kwargs)
+    return provider, Precheck(llm, load_fixture(), profile().rules, **kwargs)
 
 
 async def run(precheck, transcript, **kwargs):
@@ -58,12 +58,12 @@ async def test_valid_output(transcript):
     assert result.call_type_evidence_segment_ids == ("S2",)
     assert [p.product_id for p in result.products] == ["DLX-FLEX", "DLX-NRF"]
     assert result.stay.arrival_date == date(2026, 11, 14)
-    assert result.selected_agents == load_rules().select_agents("booking")
+    assert result.selected_agents == profile().rules.select_agents("booking")
     assert result.flags == ()
     assert result.correlation_id == "corr-1"
     assert len(result.evaluation_id) == 32
     assert result.catalog_version == load_fixture().catalog_version
-    assert result.rules_version == load_rules().rules_version
+    assert result.rules_version == profile().rules.rules_version
     assert result.prompt_version.startswith("precheck@") and len(result.prompt_version) == len("precheck@") + 12
     assert (result.provider, result.model) == ("fake", "fake-model")
     assert result.rounds == 1
@@ -83,7 +83,7 @@ async def test_schema_and_tool_options_sent_to_llm(transcript):
     assert request.json_schema is not None
     enum = request.json_schema["properties"]["products"]["items"]["properties"]["product_id"]["anyOf"][0]["enum"]
     assert "DLX-NRF" in enum
-    assert {t.name for t in request.tools} == {"get_product", "get_availability", "get_procedure"}
+    assert {t.name for t in request.tools} == {"get_product", "get_availability", "get_hotel", "get_procedure"}
     assert request.prompt.startswith("[S1] (representative)")
 
 
@@ -205,7 +205,7 @@ async def test_prompt_has_no_unfilled_placeholders(transcript):
     first, second = (r.system for r in provider.requests)
     assert "{{" not in first and "{{" not in second
     assert "Ege Mavi Otel" in first
-    assert "- DLX-NRF: Deluxe Deniz Manzaralı Oda, İadesiz Fiyat" in first
+    assert "- DLX-NRF: Ege Mavi Otel, Deluxe Deniz Manzaralı Oda, İadesiz Fiyat" in first
     assert "2026-11-03" in first
     assert "Call date: unknown" in second
 
@@ -255,12 +255,3 @@ async def test_run_logs_one_summary_line(transcript, caplog):
     assert f"evaluation_id={result.evaluation_id}" in lines[0]
     assert "correlation_id=corr-9" in lines[0]
     assert "call_type=booking" in lines[0]
-
-
-def test_build_precheck_uses_setting():
-    settings = Settings(_env_file=None, llm_provider="fake", precheck_max_tool_rounds=1)
-    llm = LLMClient(FakeProvider([]), timeout_s=5, max_retries=0)
-    precheck = build_precheck(llm, settings)
-
-    assert isinstance(precheck, Precheck)
-    assert precheck.max_tool_rounds == 1

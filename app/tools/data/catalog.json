@@ -1,9 +1,12 @@
 {
   "catalog_version": "v1",
-  "company": {
-    "name": "Ege Mavi Otel",
+  "agency": {
+    "name": "Ege Mavi Seyahat",
     "currency": "TRY",
-    "note": "Mock hotel for SCRUM-28 architecture validation test. Fictional data."
+    "note": "Sample online travel agency. Prices come from the SCRUM-28 architecture test. Fictional data."
+  },
+  "hotels": {
+    "EGE": {"name": "Ege Mavi Otel", "region": "Ege", "facilities": ["Açık havuz", "Özel plaj", "Ücretsiz otopark"]}
   },
   "pricing_rules": {
     "weekend_nights": ["Friday", "Saturday"],
@@ -13,6 +16,7 @@
   "room_types": {
     "STD": {
       "name": "Standart Oda",
+      "hotel_id": "EGE",
       "view": "şehir manzarası",
       "max_guests": 2,
       "weekday_price": 2200,
@@ -21,6 +25,7 @@
     },
     "DLX": {
       "name": "Deluxe Deniz Manzaralı Oda",
+      "hotel_id": "EGE",
       "view": "deniz manzarası",
       "max_guests": 2,
       "weekday_price": 3200,
@@ -29,6 +34,7 @@
     },
     "FAM": {
       "name": "Aile Suiti",
+      "hotel_id": "EGE",
       "view": "bahçe manzarası",
       "max_guests": 4,
       "weekday_price": 4500,
@@ -61,11 +67,11 @@
   ],
   "procedures": {
     "enquiry": [
-      {"step_id": "greet_with_hotel_and_name", "description": "Otel adını ve kendi adını söyleyerek karşılamak."},
+      {"step_id": "greet_with_agency_and_name", "description": "Acente adını ve kendi adını söyleyerek karşılamak."},
       {"step_id": "give_price_and_availability", "description": "Sorulan tarihler için müsaitlik ve fiyat bilgisini vermek."}
     ],
     "booking": [
-      {"step_id": "greet_with_hotel_and_name", "description": "Otel adını ve kendi adını söyleyerek karşılamak."},
+      {"step_id": "greet_with_agency_and_name", "description": "Acente adını ve kendi adını söyleyerek karşılamak."},
       {"step_id": "collect_guest_name_and_phone", "description": "Misafirin adını soyadını ve telefon numarasını almak."},
       {"step_id": "state_cancellation_policy", "description": "Rezervasyonu onaylamadan önce seçilen fiyat planının iptal ve değişiklik koşullarını müşteriye açıkça söylemek."},
       {"step_id": "read_back_summary_and_reference", "description": "Tarih, oda, fiyat planı ve kişi sayısını özetlemek ve rezervasyon numarası vermek."}

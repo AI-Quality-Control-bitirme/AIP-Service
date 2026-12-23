@@ -1,6 +1,6 @@
 """Real Gemini call for the product knowledge agent (SCRUM-84). Run only with `pytest -m integration`.
 
-The context is built straight from the fixture hotel data for T01's products and stay, so
+The context is built straight from the sample OTA data for T01's products and stay, so
 this test makes one LLM request and no precheck call. T01 has a placed PK1 error (weekend
 price); the score is printed, not asserted, because LLM output varies.
 """
@@ -10,13 +10,14 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import AgentContext, Transcript, load_agent
+from app.agents import AgentContext, Transcript
 from app.agents.precheck import CompanyData, Lookup
 from app.agents.precheck.schema import ProductMatch, Stay
 from app.config import Settings
 from app.llm import LLMClient
 from app.llm.providers.gemini import GeminiProvider
-from app.tools.hotel_data import load_fixture
+from app.tools.ota_data import load_fixture
+from tests.support import load_agent
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -47,12 +48,12 @@ def ok(tool: str, args: dict, data: dict) -> Lookup:
 
 
 async def t01_context() -> AgentContext:
-    hotel = load_fixture()
+    ota = load_fixture()
     products, availability = [], []
     for product_id in PRODUCTS:
-        products.append(ok("get_product", {"product_id": product_id}, await hotel.get_product(product_id)))
+        products.append(ok("get_product", {"product_id": product_id}, await ota.get_product(product_id)))
         args = {"product_id": product_id, "arrival_date": ARRIVAL.isoformat(), "departure_date": DEPARTURE.isoformat()}
-        availability.append(ok("get_availability", args, await hotel.get_availability(product_id, ARRIVAL, DEPARTURE)))
+        availability.append(ok("get_availability", args, await ota.get_availability(product_id, ARRIVAL, DEPARTURE)))
     return AgentContext(
         call_type="booking",
         products=(

@@ -19,7 +19,7 @@ from typing import Any
 
 from app.agents.errors import PrecheckOutputError
 from app.agents.precheck.rules import CALL_TYPES
-from app.agents.precheck.schema import PrecheckExtraction, ProductMatch, Stay
+from app.agents.precheck.schema import CustomerError, PrecheckExtraction, ProductMatch, Stay
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -57,6 +57,7 @@ def validate_extraction(
         call_type_evidence_segment_ids=call_evidence,
         products=tuple(products),
         stay=_check_stay(data["stay"], flags),
+        customer_errors=_check_customer_errors(data.get("customer_errors", []), segment_ids, flags),
         flags=tuple(flags),
     )
 
@@ -129,6 +130,28 @@ def _check_product(
         flags.append(f"{label}: no valid evidence, removed (mention: {mention})")
         return None
     return ProductMatch(mention=mention, product_id=product_id, evidence_segment_ids=evidence)
+
+
+def _check_customer_errors(value: Any, segment_ids: Set[str], flags: list[str]) -> tuple[CustomerError, ...]:
+    """They only explain the call, so a bad one is dropped and never rejects the answer."""
+    if not isinstance(value, list):
+        flags.append("customer_errors: must be a list")
+        return ()
+    errors = []
+    for i, item in enumerate(value):
+        label = f"customer_errors[{i}]"
+        if not isinstance(item, dict):
+            flags.append(f"{label}: must be an object, removed")
+            continue
+        description = item.get("description")
+        evidence = _known_ids(item.get("evidence_segment_ids"), f"{label}.evidence_segment_ids", segment_ids, flags)
+        if not isinstance(description, str) or not description.strip():
+            flags.append(f"{label}: no description, removed")
+        elif not evidence:
+            flags.append(f"{label}: no valid evidence, removed")
+        else:
+            errors.append(CustomerError(description=description.strip(), evidence_segment_ids=evidence))
+    return tuple(errors)
 
 
 def _check_stay(stay: dict, flags: list[str]) -> Stay:

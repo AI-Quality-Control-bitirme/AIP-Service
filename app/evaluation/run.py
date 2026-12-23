@@ -1,29 +1,39 @@
 """Run precheck, the selected specialist agents and aggregation for one call."""
 
+import logging
 from datetime import date
 
-from app.agents import AgentContext, Transcript, load_agent
-from app.agents.errors import AgentError, PrecheckOutputError
+from app.agents import AgentContext, SpecialistAgent, Transcript
+from app.agents.errors import AgentError, AgentOutputError, PrecheckOutputError
+from app.agents.precheck import Precheck
 from app.aggregation import AggregateResponse, aggregate_agent_results
+from app.companies import CompanyProfile
 from app.config import Settings
-from app.companies.profile import get_company
-from app.evaluation.context import build_company_precheck, resolve_company_call
 from app.llm.client import LLMClient
 from app.llm.errors import LLMError
+from app.tools.ota_data import HttpOtaData
+
+logger = logging.getLogger("app.evaluation")
 
 
 async def evaluate_call(
     *,
     call_id: str,
-    company_id: str,
+    profile: CompanyProfile,
     transcript: Transcript,
     llm: LLMClient,
     settings: Settings,
     correlation_id: str | None = None,
     call_date: date | None = None,
 ) -> dict:
-    get_company(company_id)
-    precheck = build_company_precheck(llm, settings, company_id)
+    """Uses one profile from start to end, so an edit made during the run cannot mix two versions."""
+    ota = HttpOtaData(
+        profile.tool_endpoints,
+        company_name=profile.company_name,
+        private_hosts=settings.allowed_private_hosts,
+        timeout_s=settings.ota_timeout_s,
+    )
+    precheck = Precheck(llm, ota, profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds)
     try:
         checked = await precheck.run(
             transcript, call_date=call_date, correlation_id=correlation_id
@@ -32,21 +42,25 @@ async def evaluate_call(
         raise RuntimeError(f"precheck failed: {exc}") from exc
 
     call_type = checked.call_type or "enquiry"
-    profile = resolve_company_call(company_id, call_type)
-    selected = tuple(
-        agent for agent in profile.agents_for(call_type) if agent in {"communication", "product_knowledge"}
-    )
-    if not selected:
-        selected = ("communication", "product_knowledge")
-
+    selected = profile.agents_for(call_type)
     context = AgentContext.from_precheck(checked)
     results = []
     for agent_name in selected:
-        agent = load_agent(agent_name, llm, rubric=profile.rubric)
-        needs_context = profile.rubric.agents[agent_name].requires_company_data
-        results.append(
-            await agent.evaluate(transcript, context if needs_context else None)
-        )
+        agent = SpecialistAgent(agent_name, profile.rubric, profile.prompts[agent_name], llm)
+        tools = profile.tools[agent_name]
+        needs_context = tools or profile.rubric.agents[agent_name].requires_company_data
+        try:
+            results.append(await agent.evaluate(
+                transcript, context.limited_to(tools) if needs_context else None, checked.customer_errors
+            ))
+        except (AgentOutputError, LLMError) as exc:
+            # One failing agent does not throw away the others. Aggregation marks it as not assessed.
+            logger.warning(
+                "agent gave no result agent=%s correlation_id=%s reason=%s: %s",
+                agent_name, correlation_id, type(exc).__name__, exc,
+            )
+    if not results:
+        raise RuntimeError(f"no agent gave a result: {', '.join(selected)}")
 
     scored: AggregateResponse = aggregate_agent_results(
         call_id, results, profile.rubric, selected_agents=selected
@@ -59,8 +73,10 @@ async def evaluate_call(
     return {
         "call_id": call_id,
         "call_type": call_type,
+        "config_version": profile.config_version,
         "overall_score": scored.overall_score,
         "review_required": scored.review_required,
+        "customer_errors": [error.model_dump(mode="json") for error in checked.customer_errors],
         "agents": [
             {
                 "agent": echo.agent,
@@ -68,6 +84,7 @@ async def evaluate_call(
                     {
                         **criterion.model_dump(),
                         "criterion_name": names.get(criterion.criterion_id),
+                        "weight": profile.rubric.scoring.weights[criterion.criterion_id],
                         "evidence_segment_ids": list(criterion.evidence_segment_ids),
                         "issues": list(criterion.issues),
                     }

@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import AgentConfigError, AgentOutputError, SpecialistAgent, load_agent
-from app.agents.prompts import format_context, format_transcript, load_prompt
-from app.agents.rubric import load_rubric
+from app.agents import AgentConfigError, AgentOutputError, SpecialistAgent
+from app.agents.prompts import format_context, format_transcript
 from app.agents.validation import output_schema
 from app.llm import LLMClient, LLMPermanentError, ProviderOutput
 from app.llm.providers.fake import FakeProvider
+from tests.support import load_agent, load_prompt, load_rubric
 
 pytestmark = pytest.mark.anyio
 
@@ -99,7 +99,7 @@ async def test_llm_errors_propagate(transcript):
 
 async def test_unknown_agent_key_is_a_config_error():
     with pytest.raises(AgentConfigError, match="rubric has no agent 'sales'"):
-        load_agent("sales", LLMClient(FakeProvider(), timeout_s=5))
+        SpecialistAgent("sales", load_rubric(), load_prompt("communication"), LLMClient(FakeProvider(), timeout_s=5))
 
 
 async def test_context_goes_to_user_prompt_only(transcript, context):

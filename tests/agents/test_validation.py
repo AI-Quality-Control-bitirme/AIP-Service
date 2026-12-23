@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.agents.errors import AgentOutputError
+from app.agents.result import CriterionResult
 from app.agents.validation import output_schema, validate_output
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -215,4 +216,39 @@ def test_output_schema_shape():
     item = schema["properties"]["criteria"]["items"]
     assert item["properties"]["criterion_id"] == {"type": "string", "enum": ["COM1", "COM2", "COM3"]}
     assert item["properties"]["score"] == {"anyOf": [{"type": "integer"}, {"type": "null"}]}
-    assert item["required"] == ["criterion_id", "score", "reason", "evidence_segment_ids"]
+    assert item["required"] == ["criterion_id", "score", "reason", "evidence_segment_ids", "customer_error_only"]
+
+
+# --- customer errors (SCRUM-98) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("score", [0, 2, 4])
+def test_a_score_lowered_only_by_the_customer_is_not_counted(score):
+    out = run(with_criterion(1, score=score, customer_error_only=True))
+    assert out[1].score is None
+    assert out[1].customer_error_only
+    assert out[1].reason and out[1].evidence_segment_ids == ("S2", "S3")  # the explanation stays
+    assert not out[1].flagged
+
+
+def test_a_full_score_is_kept_because_nothing_lowered_it():
+    out = run(with_criterion(1, score=5, customer_error_only=True))
+    assert (out[1].score, out[1].customer_error_only) == (5, False)
+
+
+def test_a_score_lowered_by_the_representative_is_kept():
+    out = run(with_criterion(1, score=1, customer_error_only=False))
+    assert (out[1].score, out[1].customer_error_only) == (1, False)
+
+
+def test_customer_error_only_must_be_true_or_false():
+    out = run(with_criterion(1, score=1, customer_error_only="yes"))
+    assert out[1].flagged and out[1].score is None and not out[1].customer_error_only
+
+
+def test_a_result_cannot_carry_a_score_that_only_the_customer_lowered():
+    """The same rule for results that reach the aggregate endpoint from outside."""
+    with pytest.raises(ValueError, match="customer"):
+        CriterionResult(
+            criterion_id="COM1", score=2, reason="x", evidence_segment_ids=("S1",), customer_error_only=True
+        )

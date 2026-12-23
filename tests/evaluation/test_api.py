@@ -1,0 +1,93 @@
+import pytest
+
+from app.api.evaluations import get_profile_loader
+from app.companies import CompanyConfigError, SettingsUnavailableError, UnknownCompanyError, build_profile
+from tests.companies.results import complete_results
+from tests.support import admin_client, company_settings, http_server, profile, sample_ota_api, tool_endpoints, with_agent
+
+URL = "/evaluations/call-123/aggregate"
+
+
+def client(load):
+    async def loader(company_id):
+        return load(company_id)
+
+    return admin_client({get_profile_loader: lambda: loader})
+
+
+def body(results, call_type="booking"):
+    return {"company_id": "c1", "call_type": call_type, "agent_results": [r.model_dump() for r in results]}
+
+
+def test_aggregate_uses_the_settings_of_the_company():
+    asked = []
+
+    def load(company_id):
+        asked.append(company_id)
+        return profile()
+
+    response = client(load).post(URL, json=body(complete_results(profile(), "booking")))
+
+    assert response.status_code == 200
+    assert response.json()["overall_score"] == 100.0
+    assert asked == ["c1"]
+
+
+def test_aggregate_does_not_need_an_agent_left_out_of_the_call_type():
+    booking_only = build_profile(with_agent("product_knowledge", call_types=["booking"]))
+    results = complete_results(booking_only, "cancellation")
+
+    response = client(lambda _: booking_only).post(URL, json=body(results, "cancellation"))
+
+    assert response.status_code == 200
+    assert [agent["agent"] for agent in response.json()["agents"]] == ["communication"]
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(UnknownCompanyError("unknown"), 404), (CompanyConfigError("invalid"), 422), (SettingsUnavailableError("down"), 503)],
+)
+def test_settings_errors_have_their_own_status(error, status):
+    def load(company_id):
+        raise error
+
+    assert client(load).post(URL, json=body(complete_results(profile(), "booking"))).status_code == status
+
+
+def test_unknown_call_type_and_missing_company_are_422():
+    api = client(lambda _: build_profile(company_settings()))
+    results = body(complete_results(profile(), "booking"))
+    assert api.post(URL, json={**results, "call_type": "reservation"}).status_code == 422
+    assert api.post(URL, json={k: v for k, v in results.items() if k != "company_id"}).status_code == 422
+
+
+def test_evaluate_reads_the_settings_once_and_returns_their_version(monkeypatch):
+    from app.api import evaluations
+    from app.config import Settings
+    from app.llm import LLMClient
+    from app.llm.providers.fake import FakeProvider
+    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, precheck_answer
+
+    monkeypatch.setattr(
+        evaluations, "build_llm_client",
+        lambda _: LLMClient(FakeProvider([precheck_answer(), COM, PK]), timeout_s=5),
+    )
+    asked = []
+
+    with http_server(sample_ota_api) as (url, _):
+        settings = Settings(
+            _env_file=None, llm_provider="gemini", gemini_api_key="x", precheck_max_tool_rounds=0,
+            ota_private_hosts=url.removeprefix("http://"),
+        )
+        monkeypatch.setattr(evaluations, "get_settings", lambda: settings)
+
+        def load(company_id):
+            asked.append(company_id)
+            return build_profile(company_settings(tool_endpoints=tool_endpoints(url)))
+
+        body = {"company_id": "c1", "transcript": TRANSCRIPT.model_dump(mode="json")}
+        response = client(load).post("/evaluations/C1", json=body)
+
+    assert response.status_code == 200
+    assert response.json()["config_version"] == "draft-0.3"
+    assert asked == ["c1"]

@@ -1,8 +1,8 @@
 # AI Evaluation Service (AIP-Service)
 
-The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish hotel reservation calls after the transcript is ready. It will contain the precheck agent, the tool execution layer for the mock hotel API, the five specialist agents, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
+The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish hotel reservation calls of online travel agencies (OTA) after the transcript is ready. It contains the precheck agent, the tool execution layer for the OTA API, the five specialist agents, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
 
-This repository is currently a **walking skeleton** (Sprint 4, SCRUM-58): a FastAPI application with environment configuration and a health check, plus the LLM provider client (SCRUM-59) the agents will use. The evaluation features are added by later cards.
+Admin-Backend starts an evaluation with `POST /evaluations/{call_id}`. The answer is a draft; nothing is stored here.
 
 ## Requirements
 
@@ -54,7 +54,7 @@ Then:
 pytest
 ```
 
-The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication and product knowledge agents once each on a synthetic sample transcript (a few thousand tokens per agent; the product knowledge test builds its company data from the fixture hotel data, so it makes no precheck call). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
+The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication and product knowledge agents once each on a synthetic sample transcript (a few thousand tokens per agent; the product knowledge test builds its company data from the sample OTA catalog, so it makes no precheck call). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
 
 ```bash
 pytest -m integration
@@ -72,8 +72,16 @@ pytest -m integration
 | `LLM_MODEL` | `gemini-3.5-flash-lite` | Model identifier sent to the provider. |
 | `LLM_TIMEOUT_S` | `30` | Seconds to wait for one response. |
 | `LLM_MAX_RETRIES` | `3` | Retries for temporary failures (timeouts, 429, 5xx), 0–3 (AC13). |
+| `ADMIN_SERVICE_URL` | – | Address of Admin-Backend. Needed for an evaluation. |
+| `SERVICE_TOKEN` | – | Secret. The same value as in Admin-Backend. It is sent to Admin-Backend and required on every request to this service. |
+| `OTA_TIMEOUT_S` | `10` | Seconds to wait for one answer of a company's tool address. |
+| `OTA_PRIVATE_HOSTS` | – | `host:port` values inside our own network that a company's tool address may use, separated by commas. Every other private address is refused. |
 
 Invalid values stop the service at start-up with a validation error.
+
+## Access
+
+Every request needs `X-Service-Token`, except `/health` and the API docs (SCRUM-113). A wrong or missing token gets 401, and a service without `SERVICE_TOKEN` answers 503. The check runs before the body is read, so a refused request never reaches the LLM. It is logged with its status, path and `X-Correlation-ID`, never with the token. Docker Compose does not publish the port to the host.
 
 ## LLM client
 
@@ -86,46 +94,41 @@ Invalid values stop the service at start-up with a validation error.
 
 ## Agents
 
-`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria in `app/agents/rubric.json` and a prompt file `app/agents/prompts/<key>.md` (plus the shared `_common_rules.md`). There are two so far: communication (COM1 Greeting, COM2 Politeness and clarity, COM3 Closing) and product knowledge (PK1 Price and availability, PK2 Rate plan terms):
+`app/agents` holds the specialist agents (SoW §2.3, UC07). There is one generic `SpecialistAgent` class; an agent is a key, its criteria and its prompt, which come from the company's settings (see Company settings). The common rules (`app/agents/prompts/_common_rules.md`) and the output format stay in code. The five agents of the SoW are communication, product knowledge, procedure, sales and problem resolution; their prompts and criteria are in Admin-Backend (SCRUM-98):
 
 ```python
-agent = load_agent("communication", build_llm_client(get_settings()))
+profile = await fetch_profile(get_settings(), company_id)
+agent = SpecialistAgent("communication", profile.rubric, profile.prompts["communication"], build_llm_client(get_settings()))
 result = await agent.evaluate(Transcript.model_validate(data))
-
-pk = load_agent("product_knowledge", build_llm_client(get_settings()))
-result = await pk.evaluate(transcript, AgentContext.from_precheck(precheck_result))
 ```
 
 - **Input:** a diarized transcript; speakers must be `representative` or `customer`, segment IDs unique.
-- **Context (optional):** `AgentContext` is the narrow part of a precheck result an agent may see: call type, matched products, stay, company data and extra lookups. `AgentContext.from_precheck` is the only place that reads a `PrecheckResult`. The context is added to the user prompt as a "Company data" JSON section; lookups that failed or were skipped show their status and no data. It never goes into the system prompt, so `prompt_version` does not depend on it. The caller decides which agents get a context: product knowledge needs one, communication gets none. An agent marked `requires_company_data` in the rubric (product knowledge) raises `AgentConfigError` when called without a context, and when no product or availability lookup succeeded it returns null criteria without calling the LLM (provider and model `none`, no tokens). When only some data is missing, the prompt tells it to judge what can be checked and to score null what cannot.
-- **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt text, so it changes whenever the prompt changes), provider, model, tokens and the raw answer. The agent does not compute an overall score.
+- **Context (optional):** `AgentContext` is the narrow part of a precheck result an agent may see: call type, matched products, stay, company data and extra lookups. `AgentContext.from_precheck` is the only place that reads a `PrecheckResult`. The context is added to the user prompt as a "Company data" JSON section; lookups that failed or were skipped show their status and no data. It never goes into the system prompt, so `prompt_version` does not depend on it. An agent gets a context when it is marked `requires_company_data` or the company selected a tool for it, and it sees only the lookups of its selected tools. An agent marked `requires_company_data` (product knowledge, procedure) raises `AgentConfigError` when called without a context, and when none of the lookups it needs succeeded (product, availability or hotel for product knowledge; the steps for procedure) it returns null criteria without calling the LLM (provider and model `none`, no tokens). When only some data is missing, the prompt tells it to judge what can be checked and to score null what cannot.
+- **Customer errors:** the precheck lists the customer's own mistakes (`customer_errors`: a description and evidence). Every agent gets the list and must not lower a score because of them. When only the customer's mistake would lower a criterion, the agent returns null with `customer_error_only: true`; a lower score with that flag is removed in code. The criterion then counts in neither the score nor the weights.
+- **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt, the company rules and the common text), provider, model, tokens and the raw answer. The agent does not compute an overall score.
 - **Validation (AC07):** an answer with the wrong structure (not JSON, wrong agent, missing, extra or repeated criteria) raises `AgentOutputError` and produces no result. A single bad criterion (score outside 0–5 or not an integer, missing reason, missing or unknown evidence) is flagged: it loses its score and lists its `issues`; `result.flagged_criteria` names them.
-- **Adding an agent:** add its criteria under `agents.<key>` in `rubric.json` and write `prompts/<key>.md` with the `{{CRITERIA}}` and `{{COMMON_RULES}}` placeholders. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`. `evaluate` calls `build_prompt(transcript)` when there is no context, so a one-argument override still works for agents that never get one; an agent that gets a context needs the two-argument form.
+- **Adding an agent:** the super admin fills its prompt and criteria in the panel and marks it ready. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`.
 - **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, context data, reasons and raw answers are never logged; a rejected answer is logged with a reason that names only rubric criterion IDs.
 
-## Company configuration
+## Company settings
 
-Evaluation is scoped to the hotel company. `company_id` on the Admin job selects `config/companies/<company_id>/`, which holds that company's `agent_rules.json` and rubric. The rules file uses the same shape as SCRUM-76's `app/agents/rules/agent_rules.json` (`call_types` + `agents_by_call_type`). Call types are the SoW / precheck set: `enquiry`, `booking`, `date_change`, `cancellation`, `complaint`. Two samples ship in the repo: `ege-mavi` (Ege Mavi Otel) and `kapadokya-konak` (Kapadokya Konak, config sample only — it has no hotel data in the Mock Hotel API / fixture catalog). Unknown company ids return 404. There is no fallback company. See [docs/company-configuration.md](docs/company-configuration.md).
-
-`precheck_context(company_id)` and `resolve_company_call(company_id, call_type)` are the company-scoped entry points. They use the profiles loaded at start-up. `build_company_precheck(llm, settings, company_id)` passes `profile.rules` into `build_precheck`; `app.agents` does not import `app.companies`. The shared `app/agents/rubric.json` (and `app.state.rubric`) remains the default for agent unit tests when no company is in play; the aggregate endpoint does not use it.
+The settings live in the Admin-Backend database (SCRUM-96), not in this repository. For each evaluation the service makes one request, `GET {ADMIN_SERVICE_URL}/internal/companies/{company_id}/evaluation-config`, with `X-Service-Token`, and uses that answer until the evaluation ends. Nothing is cached. See [docs/company-configuration.md](docs/company-configuration.md).
 
 ## UC08 aggregation stub
 
-POST /evaluations/{call_id}/aggregate accepts JSON `{ "company_id", "call_type", "agent_results" }`. It requires one result for every agent that company's rules select for the call type, not for every agent in the rubric, and the company rubric version on every result. A cancellation that does not select sales can still be scored. Schema failures, missing or unexpected agents, and stale rubric versions return 422 without a partial score. An unknown `company_id` returns 404.
+POST /evaluations/{call_id}/aggregate accepts JSON `{ "company_id", "call_type", "agent_results" }`. It expects one result for every agent that company's rules select for the call type, not for every agent in the rubric, and the company rubric version on every result. A cancellation that does not select sales can still be scored. A selected agent without a result is not dropped: its criteria are returned as null with the issue "no result from this agent", and the draft needs a review (SCRUM-98). Schema failures, agents the company did not select, and stale rubric versions return 422 without a partial score. An unknown `company_id` returns 404.
 
-The endpoint uses `scoring.weights` and `scoring.mandatory_criteria` from the company rubric, limited to the selected agents. At start-up the application validates `app/agents/rubric.json` and every company profile; an invalid rules file or rubric fails boot. Requests reuse those in-memory profiles. The shared agent rubric is `draft-0.3` (communication COM1–COM3 and product knowledge PK1/PK2; only COM1–COM3 are mandatory, because product knowledge is null when the call discusses no product). Company rubrics carry their own versions (`ege-mavi-1`, `kapadokya-1`) and include placeholder `sales`, `procedure` and `problem_resolution`.
+The endpoint uses the weights and mandatory criteria of the company's settings, limited to the selected agents. `rubric_version` is the `config_version` of those settings.
 
 For assessed criteria, the 0–5 score is normalized to 0–1 and weighted. The overall score is 100 × Σ(weight × score / 5) / Σ(assessed weights). A criterion's contribution is 100 × weight × score / 5 / Σ(assessed weights). The response rounds the overall score and each displayed contribution independently to two decimal places, so summing the displayed contributions can differ slightly from the displayed overall score. A null score is non-assessed: it is excluded from the score numerator and denominator and returned as a coverage gap. If no criterion is assessed, `overall_score` is null.
 
 `coverage` is the percentage of total configured rubric weight that has an assessed score: 100 × Σ(assessed weights) / Σ(all configured weights). It complements `coverage_gaps`, which identifies the specific criteria with null scores. For a scored criterion, the request must include a non-empty reason and at least one non-empty transcript evidence ID. The aggregation endpoint has no transcript input, so it cannot confirm that an evidence ID exists; the agent-side validator checks IDs against the transcript and flags unknown IDs.
 
-review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Which agents are mandatory for a call comes from the company profile; within a selected agent the mandatory criterion list is the company rubric's static list.
-
-The shared agent rubric contains the communication and product knowledge agents. Company profiles add the placeholder agents each hotel actually runs. Most aggregation tests use a test-only rubric and fixtures, so they do not depend on the production weights; those tests inject that rubric and do not read a company directory.
+review_required is true when any configured mandatory criterion is null or any result contains validation issues. Optional null criteria still appear in coverage_gaps. The response includes the coverage percentage, missing mandatory criterion names, validation flags, per-criterion contributions, the rubric version, and validated per-agent results; it omits each agent's raw_text. This endpoint returns a draft only and does not store, publish or accept evaluations. Which agents are mandatory for a call comes from the company profile; within a selected agent the mandatory criteria are the ones marked in the company's rubric.
 
 ## Health check
 
-`GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, because the service has none yet.
+`GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, so a problem in Admin-Backend or the OTA API does not show here.
 
 ## Project layout
 
@@ -136,20 +139,20 @@ app/
   config.py        settings from environment variables (pydantic-settings)
   main.py          FastAPI application factory
   api/health.py    GET /health
-  api/evaluations.py  POST /evaluations/{call_id}/aggregate
+  api/auth.py      service token check for every request
+  api/evaluations.py  POST /evaluations/{call_id} and /evaluations/{call_id}/aggregate
   aggregation.py   UC08 validation and weighted draft scoring
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
   agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
   agents/precheck/ precheck agent, validation, backfill
-  agents/rules/    default agent_rules.json (same shape as company files)
-  tools/           hotel data protocol, fixture catalog, tool executor
-  companies/       load config/companies/<company_id>/ into a profile at start-up
-  evaluation/      precheck and specialist entry points, both company-scoped
-config/companies/  sample hotel profiles (agent_rules.json and rubric/)
+  tools/           OTA data protocol, sample catalog, HTTP client of the OTA API, tool executor
+  companies/       read a company's settings from Admin-Backend and check them
+  evaluation/      one company-scoped evaluation
+  http_json.py     GET request that returns JSON
 tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 ```
 
 ## Not in this card
 
-Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, connecting the precheck to the Mock Hotel API, the sales / procedure / problem_resolution specialist implementations, versioned OpenAPI contracts, correlation IDs, database, job queue and the container image are planned in other cards. Call-type agent selection is configured per company in `config/companies/`.
+Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, versioned OpenAPI contracts, database, job queue and the container image are planned in other cards.

@@ -44,6 +44,31 @@ class AgentEcho(BaseModel):
     flagged_criteria: tuple[str, ...]
 
 
+MISSING_AGENT_ISSUE = "no result from this agent"
+MISSING_AGENT_REASON = "Ajan geçerli bir sonuç üretmedi; değerlendirilemedi."
+
+
+def _not_assessed(agent: str, rubric: Rubric) -> AgentResult:
+    """Stands in for a selected agent without a result: no score, and an analyst must look at it."""
+    return AgentResult(
+        agent=agent,
+        criteria=tuple(
+            CriterionResult(
+                criterion_id=criterion_id, score=None, reason=MISSING_AGENT_REASON, evidence_segment_ids=(),
+                issues=(MISSING_AGENT_ISSUE,),
+            )
+            for criterion_id in rubric.agents[agent].criterion_ids
+        ),
+        rubric_version=rubric.rubric_version,
+        prompt_version="none",
+        provider="none",
+        model="none",
+        input_tokens=0,
+        output_tokens=0,
+        raw_text="",
+    )
+
+
 class AggregateResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -73,6 +98,7 @@ def aggregate_agent_results(
 
     Null scores are non-assessed: they create a coverage gap and are excluded from
     both the weighted numerator and denominator. Flagged criteria also require review.
+    A selected agent without a result is flagged and not assessed; the other results stay.
     """
     if not call_id.strip():
         raise AggregateValidationError("call_id must not be empty")
@@ -111,9 +137,8 @@ def aggregate_agent_results(
     unexpected = sorted(supplied_agents - expected_agents)
     if unexpected:
         raise AggregateValidationError(f"unexpected agent results: {', '.join(unexpected)}")
-    missing_agents = sorted(expected_agents - supplied_agents)
-    if missing_agents:
-        raise AggregateValidationError(f"missing agent results: {', '.join(missing_agents)}")
+    for agent_name in expected_agents - supplied_agents:
+        results_by_agent[agent_name] = _not_assessed(agent_name, rubric)
 
     normalized: list[tuple[str, AgentResult, dict[str, CriterionResult]]] = []
     for agent_name in selected_list:

@@ -1,26 +1,22 @@
 """FastAPI application for the AI Evaluation Service."""
 
+from collections.abc import Callable
+
 from fastapi import FastAPI
 
 from app import __version__
-from app.agents.rubric import load_rubric
 from app.api import evaluations, health
-from app.companies import install_companies, load_all_companies
+from app.api.auth import service_token_check
+from app.config import Settings, get_settings
 
 
-def create_app() -> FastAPI:
+def create_app(load_settings: Callable[[], Settings] = get_settings) -> FastAPI:
     app = FastAPI(
         title="AI Evaluation Service",
         description="Precheck, specialist agents, validation and scoring for recorded hotel reservation calls.",
         version=__version__,
     )
-    # Shared draft-0.3 rubric: fail-fast on an invalid default, and the default
-    # for load_agent() / agent unit tests when no company is in play. The
-    # aggregate endpoint uses the company rubric from app.state.companies.
-    app.state.rubric = load_rubric()
-    companies = load_all_companies()
-    install_companies(companies)
-    app.state.companies = companies
+    app.middleware("http")(service_token_check(load_settings))
     app.include_router(health.router)
     app.include_router(evaluations.router)
     return app

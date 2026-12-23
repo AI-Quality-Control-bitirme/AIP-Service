@@ -2,12 +2,12 @@ import logging
 import pytest
 
 from app.tools.executor import ToolExecutor
-from app.tools.hotel_data import HotelData
+from app.tools.ota_data import HttpOtaData, OtaData
 
 pytestmark = pytest.mark.anyio
 
 
-class SpyHotel:
+class SpyOta:
     """Delegates to the fixture and records which methods were called."""
 
     def __init__(self, inner):
@@ -15,6 +15,10 @@ class SpyHotel:
         self.calls: list[str] = []
         self.company_name = inner.company_name
         self.catalog_version = inner.catalog_version
+
+    @property
+    def tools(self):
+        return self._inner.tools
 
     async def list_products(self):
         self.calls.append("list_products")
@@ -28,14 +32,18 @@ class SpyHotel:
         self.calls.append("get_availability")
         return await self._inner.get_availability(product_id, arrival, departure)
 
+    async def get_hotel(self, hotel_id):
+        self.calls.append("get_hotel")
+        return await self._inner.get_hotel(hotel_id)
+
     async def get_procedure(self, call_type):
         self.calls.append("get_procedure")
         return await self._inner.get_procedure(call_type)
 
 
 @pytest.fixture
-def spy(hotel) -> SpyHotel:
-    return SpyHotel(hotel)
+def spy(ota) -> SpyOta:
+    return SpyOta(ota)
 
 
 @pytest.fixture
@@ -200,7 +208,7 @@ async def test_clock_is_injected(spy):
 
 
 def test_spy_satisfies_protocol(spy):
-    assert isinstance(spy, HotelData)
+    assert isinstance(spy, OtaData)
 
 
 async def test_transcript_like_product_id_is_invalid_args_and_not_logged(executor, spy, caplog):
@@ -233,3 +241,25 @@ async def test_reject_keeps_only_known_arg_names(executor):
     )
 
     assert record.args == {"product_id": "<redacted>", "<unknown>": "<redacted>"}
+
+
+def test_only_the_tools_with_an_address_are_offered():
+    ota = HttpOtaData({"get_procedure": "https://ota.example/steps/{call_type}"}, company_name="Rezona")
+    assert [spec["name"] for spec in ToolExecutor(ota, evaluation_id="e").tool_specs()] == ["get_procedure"]
+
+
+async def test_get_hotel_returns_the_facilities(executor):
+    record = await executor.execute("get_hotel", {"hotel_id": "EGE"}, "precheck")
+    assert record.ok
+    assert record.data["hotel_name"] == "Ege Mavi Otel" and record.data["facilities"]
+
+
+@pytest.mark.parametrize("args", [{}, {"hotel_id": ""}, {"hotel_id": "Ege Mavi Otel"}, {"hotel_id": "../admin"}, {"hotel_id": "EGE", "x": 1}])
+async def test_get_hotel_with_missing_or_invalid_arguments_is_not_dispatched(executor, spy, args):
+    record = await executor.execute("get_hotel", args, "precheck")
+    assert record.error_code == "invalid_args"
+    assert spy.calls == []
+
+
+async def test_an_unknown_hotel_is_a_tool_error(executor):
+    assert (await executor.execute("get_hotel", {"hotel_id": "NOPE"}, "precheck")).error_code == "tool_error"

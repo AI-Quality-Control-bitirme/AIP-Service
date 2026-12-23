@@ -1,13 +1,13 @@
-"""Company profile errors. Messages name the company id, never transcript text."""
+"""Company settings errors. Messages never hold prompts, transcript text or the token."""
 
 
 class CompanyConfigError(Exception):
-    """The company profile exists but cannot be used."""
+    """The company's settings cannot be used for this call."""
 
 
 class UnknownCompanyError(CompanyConfigError):
-    """No on-disk profile for this company_id. There is no default company."""
+    """Admin does not know this company_id. There is no default company."""
 
 
-class MissingRulesError(CompanyConfigError):
-    """The company directory exists but agent_rules.json is missing."""
+class SettingsUnavailableError(Exception):
+    """Admin gave no settings. The same evaluation may work later."""
