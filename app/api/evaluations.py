@@ -1,10 +1,13 @@
 """UC08 draft scoring endpoint, scoped to the call's company."""
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Security
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
+from app.api.auth import TOKEN_HEADER
 from app.aggregation import (
     AggregateResponse,
     AggregateValidationError,
@@ -13,13 +16,20 @@ from app.aggregation import (
 from app.agents.result import AgentResult
 from app.agents.rubric import Rubric
 from app.agents.transcript import Transcript
-from app.companies.errors import CompanyConfigError, UnknownCompanyError
-from app.companies.profile import CompanyProfile
+from app.companies import (
+    CompanyConfigError,
+    CompanyProfile,
+    SettingsUnavailableError,
+    UnknownCompanyError,
+    fetch_profile,
+)
 from app.config import get_settings
-from app.evaluation.run import evaluate_call
+from app.evaluation import evaluate_call
 from app.llm.factory import build_llm_client
 
-router = APIRouter(prefix="/evaluations", tags=["evaluations"])
+# The middleware in auth.py does the check. This only adds the header to the API documentation.
+_documented_token = Security(APIKeyHeader(name=TOKEN_HEADER, auto_error=False))
+router = APIRouter(prefix="/evaluations", tags=["evaluations"], dependencies=[_documented_token])
 
 
 class EvaluateBody(BaseModel):
@@ -38,45 +48,61 @@ class AggregateBody(BaseModel):
     agent_results: list[AgentResult] = Field(min_length=1)
 
 
-def get_evaluation_profile(
-    request: Request, body: AggregateBody
-) -> tuple[Rubric, tuple[str, ...]]:
-    """Rubric and agent roster for this company and call type. No default company.
+ProfileLoader = Callable[[str], Awaitable[CompanyProfile]]
 
-    Profiles are the ones validated when the application was created.
-    This does not use app.state.rubric (the shared test-default rubric).
-    """
-    companies: dict[str, CompanyProfile] = request.app.state.companies
-    profile = companies.get(body.company_id)
-    if profile is None:
-        raise HTTPException(status_code=404, detail=f"unknown company_id {body.company_id!r}")
+
+def get_profile_loader() -> ProfileLoader:
+    async def load(company_id: str) -> CompanyProfile:
+        return await fetch_profile(get_settings(), company_id)
+
+    return load
+
+
+async def load_company_profile(company_id: str, loader: ProfileLoader) -> CompanyProfile:
     try:
-        selected = profile.agents_for(body.call_type)
+        return await loader(company_id)
+    except UnknownCompanyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return profile.rubric, selected
+    except SettingsUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+async def get_evaluation_profile(
+    body: AggregateBody, loader: Annotated[ProfileLoader, Depends(get_profile_loader)]
+) -> tuple[Rubric, tuple[str, ...]]:
+    """Rubric and agent roster for this company and call type. No default company."""
+    profile = await load_company_profile(body.company_id, loader)
+    try:
+        return profile.rubric, profile.agents_for(body.call_type)
+    except CompanyConfigError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/{call_id}")
-async def evaluate_uploaded_call(call_id: str, body: EvaluateBody) -> dict:
-    """Score one transcribed call with the company's agents and the hotel catalog."""
+async def evaluate_uploaded_call(
+    call_id: str,
+    body: EvaluateBody,
+    loader: Annotated[ProfileLoader, Depends(get_profile_loader)],
+) -> dict:
+    """Score one transcribed call with the company's agents and the OTA's product data."""
     settings = get_settings()
     if settings.llm_provider != "gemini":
         raise HTTPException(
             status_code=503,
             detail="LLM_PROVIDER=gemini and GEMINI_API_KEY are required for a real evaluation",
         )
+    profile = await load_company_profile(body.company_id, loader)
     try:
         return await evaluate_call(
             call_id=call_id,
-            company_id=body.company_id,
+            profile=profile,
             transcript=body.transcript,
             llm=build_llm_client(settings),
             settings=settings,
             correlation_id=body.correlation_id,
         )
-    except UnknownCompanyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

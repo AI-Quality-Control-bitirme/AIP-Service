@@ -1,160 +1,123 @@
-"""Load one hotel company's agent roster and rubric from disk.
+"""One company's agents, rubric and prompts, built from the settings Admin-Backend sends.
 
-Layout (versioned by the files in the directory, not by a global rubric):
-
-    config/companies/<company_id>/agent_rules.json
-    config/companies/<company_id>/rubric/rubric.json
-
-agent_rules.json uses the same shape as app/agents/rules/agent_rules.json
-(call_types + agents_by_call_type) plus company_id, company_name and a relative
-rubric path. Admin sends company_id; this loader does not fall back to another
-company or to app/agents/rubric.json.
+Admin-Backend owns the settings (SCRUM-96): the shared agents of the super admin merged with
+what the company changed. This module only checks them and gives them the shape the agents use.
 """
 
-import re
 from dataclasses import dataclass
-from pathlib import Path
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from app.agents.rubric import Rubric, load_rubric
-from app.companies.errors import CompanyConfigError, MissingRulesError, UnknownCompanyError
-from app.companies.rules import CALL_TYPES, AgentRules
+from app.agents.precheck.rules import AGENT_KEYS, CALL_TYPES, AgentRules
+from app.agents.prompts import PromptTemplate, build_prompt
+from app.agents.rubric import AgentRubric, Criterion, Rubric, ScoringRules
+from app.companies.errors import CompanyConfigError
 
-COMPANIES_DIR = Path(__file__).resolve().parents[2] / "config" / "companies"
-_COMPANY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,80}")
+CallType = Literal["enquiry", "booking", "date_change", "cancellation", "complaint"]
+AgentKey = Literal["communication", "product_knowledge", "sales", "procedure", "problem_resolution"]
+ToolName = Literal["get_product", "get_availability", "get_hotel", "get_procedure"]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# One path part in braces: the place of the product ID, the hotel ID or the call type.
+Endpoint = Annotated[str, StringConstraints(pattern=r"^https?://[^/{}?#@]+(/[^/{}?#]+)*/\{[a-z_]+\}(/[^/{}?#]+)*$")]
 
 
-class CompanyRulesFile(BaseModel):
-    """Per-company wrapper around the shared AgentRules JSON shape."""
+class _CriterionSettings(Criterion):
+    weight: float = Field(gt=0, allow_inf_nan=False)
+    mandatory: bool
 
-    model_config = ConfigDict(extra="forbid")
 
-    company_id: str
-    company_name: str = Field(min_length=1)
-    rules_version: str = Field(min_length=1)
-    rubric: str = Field(min_length=1)
-    call_types: tuple[str, ...]
-    agents_by_call_type: dict[str, tuple[str, ...]] = Field(min_length=1)
+class _AgentSettings(BaseModel):
+    key: AgentKey
+    title: Text
+    prompt: Text
+    requires_company_data: bool
+    criteria: tuple[_CriterionSettings, ...] = Field(min_length=1)
+    rules: tuple[Text, ...]
+    tools: tuple[ToolName, ...]
+    call_types: tuple[CallType, ...] = Field(min_length=1)
 
-    @field_validator("call_types")
-    @classmethod
-    def _listed_call_types(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        if value != CALL_TYPES:
-            raise ValueError(f"call_types must be {list(CALL_TYPES)}")
-        return value
+
+class _CompanySettings(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    config_version: Text
+    company_id: Text
+    company_name: Text
+    tool_endpoints: dict[ToolName, Endpoint]
+    agents: tuple[_AgentSettings, ...]
 
 
 @dataclass(frozen=True)
 class CompanyProfile:
     company_id: str
     company_name: str
+    tool_endpoints: dict[str, str]
     rubric: Rubric
     rules: AgentRules
+    prompts: dict[str, PromptTemplate]
+    tools: dict[str, tuple[str, ...]]
 
     @property
-    def rules_version(self) -> str:
-        return self.rules.rules_version
+    def config_version(self) -> str:
+        return self.rubric.rubric_version
 
     def agents_for(self, call_type: str) -> tuple[str, ...]:
-        if call_type not in self.rules.agents_by_call_type:
-            known = ", ".join(sorted(self.rules.agents_by_call_type))
-            raise CompanyConfigError(
-                f"unknown call type {call_type!r} for company {self.company_id!r}; known: {known}"
-            )
-        return self.rules.select_agents(call_type)
+        if call_type not in CALL_TYPES:
+            raise CompanyConfigError(f"unknown call type {call_type!r}; known: {', '.join(CALL_TYPES)}")
+        agents = self.rules.select_agents(call_type)
+        if not agents:
+            raise CompanyConfigError(f"the company has no active agent for call type {call_type!r}")
+        return agents
 
 
-_installed: dict[str, CompanyProfile] | None = None
-
-
-def load_company(company_id: str, root: Path = COMPANIES_DIR) -> CompanyProfile:
-    """Load the profile for company_id. Unknown ids and missing rules raise."""
-    company_dir = _company_dir(company_id, root)
-    rules_path = company_dir / "agent_rules.json"
-    if not rules_path.is_file():
-        raise MissingRulesError(f"missing rules file for company {company_id!r}")
+def build_profile(data: dict[str, Any]) -> CompanyProfile:
     try:
-        raw = CompanyRulesFile.model_validate_json(rules_path.read_text(encoding="utf-8"))
-        rules = AgentRules(
-            rules_version=raw.rules_version,
-            agents_by_call_type=raw.agents_by_call_type,
+        settings = _CompanySettings.model_validate(data)
+        if not settings.agents:
+            raise CompanyConfigError("the company has no active agent")
+        return _profile(settings)
+    except ValidationError as exc:
+        # Fields only: the values hold prompts.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc']) or 'settings'}: {error['msg']}"
+            for error in exc.errors(include_input=False)
         )
-    except (ValueError, ValidationError) as exc:
-        raise CompanyConfigError(f"invalid rules file for company {company_id!r}: {exc}") from exc
-    if raw.company_id != company_id:
-        raise CompanyConfigError(
-            f"rules file company_id {raw.company_id!r} does not match directory {company_id!r}"
-        )
-    rubric_path = _rubric_path(company_dir, raw.rubric, company_id)
-    try:
-        rubric = load_rubric(rubric_path)
-    except (OSError, ValueError) as exc:
-        raise CompanyConfigError(f"invalid rubric for company {company_id!r}: {exc}") from exc
-    for call_type, agents in rules.agents_by_call_type.items():
-        unknown = [agent for agent in agents if agent not in rubric.agents]
-        if unknown:
-            raise CompanyConfigError(
-                f"company {company_id!r} call type {call_type!r} selects unknown agent {unknown[0]!r}"
+        raise CompanyConfigError(f"invalid settings: {problems}") from None
+
+
+def _profile(settings: _CompanySettings) -> CompanyProfile:
+    # A fixed agent order, so the same settings always give the same result order.
+    agents = sorted(settings.agents, key=lambda agent: AGENT_KEYS.index(agent.key))
+    criteria = [criterion for agent in agents for criterion in agent.criteria]
+    rubric = Rubric(
+        rubric_version=settings.config_version,
+        scale="0-5",
+        agents={
+            agent.key: AgentRubric(
+                title=agent.title,
+                criteria=agent.criteria,
+                requires_company_data=agent.requires_company_data,
             )
-    return CompanyProfile(
-        company_id=company_id,
-        company_name=raw.company_name,
-        rubric=rubric,
-        rules=rules,
+            for agent in agents
+        },
+        scoring=ScoringRules(
+            weights={criterion.criterion_id: criterion.weight for criterion in criteria},
+            mandatory_criteria=tuple(c.criterion_id for c in criteria if c.mandatory),
+        ),
     )
-
-
-def install_companies(profiles: dict[str, CompanyProfile]) -> None:
-    """Remember the start-up profiles. Runners read these instead of disk."""
-    global _installed
-    _installed = profiles
-
-
-def installed_companies() -> dict[str, CompanyProfile]:
-    """Profiles validated at start-up, or a one-time load if the app is not up."""
-    global _installed
-    if _installed is None:
-        _installed = load_all_companies()
-    return _installed
-
-
-def get_company(company_id: str) -> CompanyProfile:
-    """Look up a start-up profile. Unknown ids do not fall back to another hotel."""
-    profile = installed_companies().get(company_id)
-    if profile is None:
-        raise UnknownCompanyError(f"unknown company_id {company_id!r}")
-    return profile
-
-
-def load_all_companies(root: Path = COMPANIES_DIR) -> dict[str, CompanyProfile]:
-    """Load every company profile. An invalid or empty directory fails start-up."""
-    if not root.is_dir():
-        raise CompanyConfigError(f"missing companies directory {root}")
-    profiles: dict[str, CompanyProfile] = {}
-    for path in sorted(root.iterdir()):
-        if not path.is_dir() or path.name.startswith("."):
-            continue
-        profiles[path.name] = load_company(path.name, root=root)
-    if not profiles:
-        raise CompanyConfigError("no company profiles found")
-    return profiles
-
-
-def _company_dir(company_id: str, root: Path) -> Path:
-    if not isinstance(company_id, str) or not _COMPANY_ID.fullmatch(company_id):
-        raise UnknownCompanyError(f"unknown company_id {company_id!r}")
-    root_resolved = root.resolve()
-    company_dir = (root_resolved / company_id).resolve()
-    if not company_dir.is_relative_to(root_resolved) or not company_dir.is_dir():
-        raise UnknownCompanyError(f"unknown company_id {company_id!r}")
-    return company_dir
-
-
-def _rubric_path(company_dir: Path, relative: str, company_id: str) -> Path:
-    if relative.startswith(("/", "\\")) or ".." in Path(relative).parts:
-        raise CompanyConfigError(f"rubric path for company {company_id!r} must stay inside the company directory")
-    path = (company_dir / relative).resolve()
-    if not path.is_relative_to(company_dir.resolve()) or not path.is_file():
-        raise CompanyConfigError(f"missing rubric file for company {company_id!r}")
-    return path
+    return CompanyProfile(
+        company_id=settings.company_id,
+        company_name=settings.company_name,
+        tool_endpoints=dict(settings.tool_endpoints),
+        rubric=rubric,
+        rules=AgentRules(
+            rules_version=settings.config_version,
+            agents_by_call_type={
+                call_type: tuple(agent.key for agent in agents if call_type in agent.call_types)
+                for call_type in CALL_TYPES
+            },
+        ),
+        prompts={agent.key: build_prompt(agent.key, agent.prompt, agent.rules) for agent in agents},
+        tools={agent.key: agent.tools for agent in agents},
+    )

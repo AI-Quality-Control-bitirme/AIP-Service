@@ -1,6 +1,6 @@
 """Precheck (SoW UC06): call type, products, stay and agent selection for one call.
 
-One run asks the LLM (through the shared tool loop, with the hotel tools available),
+One run asks the LLM (through the shared tool loop, with the OTA tools available),
 validates the answer, backfills the mandatory lookups the LLM did not make, selects the
 specialist agents and returns one auditable result. Transcript text, the LLM's raw
 answer, mentions and flag texts are never logged (AC15).
@@ -16,16 +16,15 @@ from pydantic import BaseModel, ConfigDict
 
 from app.agents.errors import AgentConfigError, PrecheckOutputError
 from app.agents.precheck.backfill import CompanyData, Lookup, backfill
-from app.agents.precheck.rules import AgentRules, load_rules
-from app.agents.precheck.schema import ProductMatch, Stay, precheck_output_schema
+from app.agents.precheck.rules import AgentRules
+from app.agents.precheck.schema import CustomerError, ProductMatch, Stay, precheck_output_schema
 from app.agents.precheck.validation import validate_extraction
 from app.agents.prompts import format_transcript
 from app.agents.tool_loop import LoopUsage, run_tool_loop
 from app.agents.transcript import Transcript
-from app.config import Settings
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.hotel_data import HotelData, ProductSummary, load_hotel
+from app.tools.ota_data import OtaData, ProductSummary
 
 logger = logging.getLogger("app.agents")
 
@@ -41,6 +40,7 @@ class PrecheckResult(BaseModel):
     call_type_evidence_segment_ids: tuple[str, ...]
     products: tuple[ProductMatch, ...]
     stay: Stay
+    customer_errors: tuple[CustomerError, ...] = ()
     company_data: CompanyData
     extra_lookups: tuple[Lookup, ...]
     selected_agents: tuple[str, ...]
@@ -60,14 +60,14 @@ class Precheck:
     def __init__(
         self,
         llm: LLMClient,
-        hotel: HotelData,
+        ota: OtaData,
         rules: AgentRules,
         *,
         max_tool_rounds: int = 3,
         prompt_path: Path = PROMPT_FILE,
     ) -> None:
         self._llm = llm
-        self._hotel = hotel
+        self._ota = ota
         self._rules = rules
         self._max_tool_rounds = max_tool_rounds
         self._template = prompt_path.read_text(encoding="utf-8")
@@ -79,9 +79,12 @@ class Precheck:
         return self._max_tool_rounds
 
     def _build_system(self, call_date: date | None, products: tuple[ProductSummary, ...]) -> str:
-        index = "\n".join(f"- {p.product_id}: {p.room_name}, {p.rate_plan_name}" for p in products)
+        index = "\n".join(
+            f"- {p.product_id}: " + ", ".join(filter(None, (p.hotel_name, p.room_name, p.rate_plan_name)))
+            for p in products
+        )
         system = (
-            self._template.replace("{{COMPANY}}", self._hotel.company_name)
+            self._template.replace("{{COMPANY}}", self._ota.company_name)
             .replace("{{PRODUCT_INDEX}}", index)
             .replace("{{CALL_DATE}}", call_date.isoformat() if call_date else "unknown")
         )
@@ -93,10 +96,10 @@ class Precheck:
         self, transcript: Transcript, *, call_date: date | None = None, correlation_id: str | None = None
     ) -> PrecheckResult:
         """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected."""
-        catalog = await self._hotel.list_products()
+        catalog = await self._ota.list_products()
         product_ids = frozenset(p.product_id for p in catalog)
         evaluation_id = uuid4().hex
-        executor = ToolExecutor(self._hotel, evaluation_id=evaluation_id, correlation_id=correlation_id)
+        executor = ToolExecutor(self._ota, evaluation_id=evaluation_id, correlation_id=correlation_id)
 
         loop = await run_tool_loop(
             self._llm,
@@ -115,7 +118,9 @@ class Precheck:
         except PrecheckOutputError as exc:
             exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
             raise
-        company_data, extra_lookups, backfill_flags = await backfill(extraction, executor)
+        company_data, extra_lookups, backfill_flags = await backfill(
+            extraction, executor, {p.product_id: p.hotel_id for p in catalog}
+        )
 
         # Null call type selects no agents (Can, 2026-12-10, provisional): see docs/superpowers/specs/2026-12-10-precheck-tool-calling-design.md
         selected = self._rules.select_agents(extraction.call_type)
@@ -127,12 +132,13 @@ class Precheck:
             call_type_evidence_segment_ids=extraction.call_type_evidence_segment_ids,
             products=extraction.products,
             stay=extraction.stay,
+            customer_errors=extraction.customer_errors,
             company_data=company_data,
             extra_lookups=extra_lookups,
             selected_agents=selected,
             flags=flags,
             tool_calls=executor.records,
-            catalog_version=self._hotel.catalog_version,
+            catalog_version=self._ota.catalog_version,
             rules_version=self._rules.rules_version,
             prompt_version=self.prompt_version,
             provider=loop.usage.provider,
@@ -148,22 +154,3 @@ class Precheck:
             len(selected), len(flags), loop.rounds, len(result.tool_calls),
         )
         return result
-
-
-def build_precheck(
-    llm: LLMClient,
-    settings: Settings,
-    rules: AgentRules | None = None,
-) -> Precheck:
-    """Composition root: the catalog fixture and the caller-supplied rules.
-
-    Pass `profile.rules` from `precheck_context(company_id)`. When omitted, the
-    shared `app/agents/rules/agent_rules.json` is used (tests without a company).
-    This module does not import `app.companies`.
-    """
-    return Precheck(
-        llm,
-        load_hotel(),
-        rules if rules is not None else load_rules(),
-        max_tool_rounds=settings.precheck_max_tool_rounds,
-    )

@@ -1,16 +1,14 @@
-import json
-
 import pytest
 from pydantic import ValidationError
 
-from app.agents.rubric import load_rubric
+from app.agents.rubric import Rubric
+from tests.support import load_rubric
 
 CRITERION = {"criterion_id": "COM1", "name": "Greeting", "definition": "d", "example_fail": "e"}
 
 
-def write_rubric(tmp_path, criteria):
-    path = tmp_path / "rubric.json"
-    data = {
+def make_rubric(criteria) -> Rubric:
+    return Rubric.model_validate({
         "rubric_version": "test",
         "scale": "0-5",
         "agents": {"communication": {"title": "C", "criteria": criteria}},
@@ -18,9 +16,7 @@ def write_rubric(tmp_path, criteria):
             "weights": {criterion["criterion_id"]: 1.0 for criterion in criteria},
             "mandatory_criteria": [],
         },
-    }
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return path
+    })
 
 
 def test_default_rubric_has_communication_criteria():
@@ -35,11 +31,11 @@ def test_rubric_keeps_turkish_characters():
     assert "bakmıyorum" in criterion.example_fail
 
 
-def test_duplicate_criterion_ids_are_rejected(tmp_path):
+def test_duplicate_criterion_ids_are_rejected():
     with pytest.raises(ValidationError, match="duplicate criterion_id: COM1"):
-        load_rubric(write_rubric(tmp_path, [CRITERION, CRITERION]))
+        make_rubric([CRITERION, CRITERION])
 
 
-def test_malformed_criterion_id_is_rejected(tmp_path):
+def test_malformed_criterion_id_is_rejected():
     with pytest.raises(ValidationError):
-        load_rubric(write_rubric(tmp_path, [{**CRITERION, "criterion_id": "COM 1"}]))
+        make_rubric([{**CRITERION, "criterion_id": "COM 1"}])

@@ -13,11 +13,15 @@ class CriterionResult(BaseModel):
     reason: str
     evidence_segment_ids: tuple[str, ...]
     issues: tuple[str, ...] = ()
+    # The only thing that would lower the score is the customer's own mistake. `reason` explains it.
+    customer_error_only: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def _validate_criterion_consistency(self) -> "CriterionResult":
         if self.issues and self.score is not None:
             raise ValueError("a flagged criterion cannot carry a score")
+        if self.customer_error_only and self.score is not None:
+            raise ValueError("a criterion that only the customer lowered cannot carry a score")
         if self.score is not None:
             if not self.reason.strip():
                 raise ValueError("an assessed criterion must include a non-empty reason")

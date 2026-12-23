@@ -1,26 +1,24 @@
-"""Tools the agents may call: read-only hotel data and its execution layer."""
+"""Tools the agents may call: read-only OTA data and its execution layer."""
 from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.hotel_data import (
-    FixtureHotelData,
-    HotelData,
-    HttpHotelData,
+from app.tools.ota_data import (
+    FixtureOtaData,
+    OtaData,
+    HttpOtaData,
     ProductSummary,
     ToolError,
     load_fixture,
-    load_hotel,
 )
 from app.tools.specs import TOOL_DEFS, tool_specs
 
 __all__ = [
     "TOOL_DEFS",
-    "FixtureHotelData",
-    "HotelData",
-    "HttpHotelData",
+    "FixtureOtaData",
+    "OtaData",
+    "HttpOtaData",
     "ProductSummary",
     "ToolError",
     "ToolExecutor",
     "ToolRecord",
     "load_fixture",
-    "load_hotel",
     "tool_specs",
 ]

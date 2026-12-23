@@ -5,8 +5,9 @@ from app.llm.client import LLMClient
 from app.llm.errors import LLMPermanentError
 from app.llm.providers.fake import FakeProvider
 from app.llm.types import ProviderOutput, ToolCall, ToolResultMessage
+from app.tools.specs import TOOL_DEFS
 from app.tools.executor import ToolExecutor
-from app.tools.hotel_data import load_fixture
+from app.tools.ota_data import load_fixture
 
 pytestmark = pytest.mark.anyio
 
@@ -118,7 +119,7 @@ async def test_schema_absent_in_tool_rounds_by_default():
     provider, llm, executor = make([calls_output(product_call()), "done"])
     await run(llm, executor, max_tool_rounds=1)
     assert provider.requests[0].json_schema is None
-    assert len(provider.requests[0].tools) == 3
+    assert len(provider.requests[0].tools) == len(TOOL_DEFS)
     assert provider.requests[0].allow_tool_calls is True
     assert provider.requests[1].json_schema == SCHEMA
 

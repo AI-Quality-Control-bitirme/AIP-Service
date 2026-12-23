@@ -6,6 +6,9 @@ Two levels:
 - One criterion is wrong (score, reason or evidence): only that criterion is flagged.
   It loses its score, keeps the evidence IDs that exist, and lists every problem.
 
+A score that only the customer's own mistake lowered is not counted (SCRUM-98): it becomes null,
+so it cannot reduce the representative's result, whatever number the LLM gave.
+
 Messages name criteria and problems only; they never repeat reasons or transcript text.
 """
 
@@ -33,8 +36,9 @@ def output_schema(agent: str, criterion_ids: Sequence[str]) -> dict[str, Any]:
                         "score": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
                         "reason": {"type": "string"},
                         "evidence_segment_ids": {"type": "array", "items": {"type": "string"}},
+                        "customer_error_only": {"type": "boolean"},
                     },
-                    "required": ["criterion_id", "score", "reason", "evidence_segment_ids"],
+                    "required": ["criterion_id", "score", "reason", "evidence_segment_ids", "customer_error_only"],
                 },
             },
         },
@@ -116,10 +120,18 @@ def _check_criterion(item: dict, segment_ids: Set[str]) -> CriterionResult:
             issues.append(f"unknown segment id {sid!r}")
     known = tuple(sid for sid in given if sid in segment_ids)
 
+    customer_error_only = item.get("customer_error_only", False)
+    if not isinstance(customer_error_only, bool):
+        issues.append("customer_error_only must be true or false")
+        customer_error_only = False
+    if score == 5:  # nothing lowered it
+        customer_error_only = False
+
     return CriterionResult(
         criterion_id=item["criterion_id"],
-        score=None if issues else score,
+        score=None if issues or customer_error_only else score,
         reason=reason,
         evidence_segment_ids=known,
         issues=tuple(issues),
+        customer_error_only=customer_error_only,
     )

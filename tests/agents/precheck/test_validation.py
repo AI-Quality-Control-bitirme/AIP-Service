@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from app.agents.errors import PrecheckOutputError
-from app.agents.precheck.schema import precheck_output_schema
+from app.agents.precheck.schema import CustomerError, precheck_output_schema
 from app.agents.precheck.validation import validate_extraction
 
 SEGMENTS = {"S1", "S2", "S3"}
@@ -231,3 +231,32 @@ def test_null_product_id_is_flagged_and_product_kept():
     )
     assert result.products[0].product_id is None
     assert "products[0].product_id: not matched" in result.flags
+
+
+ERROR = {"description": "Müşteri önce yanlış giriş tarihi verdi.", "evidence_segment_ids": ["S1"]}
+
+
+def test_customer_errors_are_explained_with_evidence():
+    result = _validate(_output(customer_errors=[ERROR]))
+    assert result.customer_errors == (CustomerError(description=ERROR["description"], evidence_segment_ids=("S1",)),)
+    assert result.flags == ()
+
+
+@pytest.mark.parametrize(
+    ("bad", "flag"),
+    [
+        ({**ERROR, "evidence_segment_ids": ["S9"]}, "customer_errors[0]: no valid evidence, removed"),
+        ({**ERROR, "description": " "}, "customer_errors[0]: no description, removed"),
+        ("Ayse", "customer_errors[0]: must be an object, removed"),
+    ],
+)
+def test_a_customer_error_without_a_description_or_evidence_is_dropped(bad, flag):
+    result = _validate(_output(customer_errors=[bad]))
+    assert result.customer_errors == ()
+    assert flag in result.flags
+    assert "Ayse" not in " ".join(result.flags)
+
+
+def test_customer_errors_of_the_wrong_type_do_not_reject_the_answer():
+    result = _validate(_output(customer_errors="none"))
+    assert result.customer_errors == () and result.flags == ("customer_errors: must be a list",)

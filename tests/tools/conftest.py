@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools.hotel_data import FixtureHotelData, load_fixture
+from app.tools.ota_data import FixtureOtaData, load_fixture
 
 
 @pytest.fixture
@@ -10,5 +10,5 @@ def anyio_backend():
 
 
 @pytest.fixture
-def hotel() -> FixtureHotelData:
+def ota() -> FixtureOtaData:
     return load_fixture()

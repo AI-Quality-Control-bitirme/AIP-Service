@@ -1,25 +1,25 @@
 """One generic specialist agent, configured by data (SCRUM-60, approach A).
 
-An agent is its key, its rubric section and its prompt file; the communication agent
-is `load_agent("communication", llm)`. The steps are separate methods, so an agent that
-later needs its own code logic can subclass this class and override one step.
+An agent is its key, its rubric section and its prompt, which all come from the company's
+settings. The steps are separate methods, so an agent that later needs its own code logic
+can subclass this class and override one step.
 """
 
 import logging
-from pathlib import Path
+from collections.abc import Sequence
 
 from app.agents.context import AgentContext
 from app.agents.errors import AgentConfigError, AgentOutputError
+from app.agents.precheck.schema import CustomerError
 from app.agents.prompts import (
-    PROMPTS_DIR,
     PromptTemplate,
     format_context,
+    format_customer_errors,
     format_transcript,
-    load_prompt,
     render_system,
 )
 from app.agents.result import AgentResult, CriterionResult
-from app.agents.rubric import Rubric, load_rubric
+from app.agents.rubric import Rubric
 from app.agents.transcript import Transcript
 from app.agents.validation import output_schema, validate_output
 from app.llm import LLMClient
@@ -29,14 +29,16 @@ logger = logging.getLogger("app.agents")
 NO_COMPANY_DATA_REASON = "Şirket verisi alınamadı; değerlendirilemedi."
 
 
-_PRODUCT_TOOLS = frozenset({"get_product", "get_availability"})
+_PRODUCT_TOOLS = frozenset({"get_product", "get_availability", "get_hotel"})
+# The data without which an agent that requires company data has nothing to judge.
+_NEEDED_TOOLS = {"procedure": frozenset({"get_procedure"})}
 
 
-def _has_usable_company_data(context: AgentContext) -> bool:
-    """At least one product or availability lookup succeeded, including the extra lookups:
-    their data may still be checkable, and the prompt decides which dates and product it fits."""
-    lookups = (*context.company_data.products, *context.company_data.availability, *context.extra_lookups)
-    return any(lookup.status == "ok" and lookup.tool in _PRODUCT_TOOLS for lookup in lookups)
+def _has_usable_company_data(agent: str, context: AgentContext) -> bool:
+    """At least one lookup of a needed tool succeeded, including the extra lookups: their data
+    may still be checkable, and the prompt decides which dates and product it fits."""
+    needed = _NEEDED_TOOLS.get(agent, _PRODUCT_TOOLS)
+    return any(lookup.status == "ok" and lookup.tool in needed for lookup in context.lookups)
 
 
 class SpecialistAgent:
@@ -66,20 +68,29 @@ class SpecialistAgent:
     def parse(self, text: str, transcript: Transcript) -> tuple[CriterionResult, ...]:
         return validate_output(text, self._agent, self._criteria.criterion_ids, transcript.segment_ids)
 
-    async def evaluate(self, transcript: Transcript, context: AgentContext | None = None) -> AgentResult:
+    async def evaluate(
+        self,
+        transcript: Transcript,
+        context: AgentContext | None = None,
+        customer_errors: Sequence[CustomerError] = (),
+    ) -> AgentResult:
         """One LLM call. LLMError propagates unchanged; AgentOutputError means rejected.
         The caller decides which agents get a context; agents that judge only the transcript get none.
         An agent that requires company data raises AgentConfigError without a context, and returns
-        null criteria without an LLM call when no product or availability lookup succeeded."""
+        null criteria without an LLM call when no lookup it needs succeeded.
+        `customer_errors` tells every agent which mistakes are not the representative's."""
         if self._criteria.requires_company_data:
             if context is None:
                 raise AgentConfigError(f"agent {self._agent!r} needs company data; pass an AgentContext")
-            if not _has_usable_company_data(context):
+            if not _has_usable_company_data(self._agent, context):
                 return self._no_company_data_result()
+        # Without a context, keep the one-argument call that SCRUM-60 overrides were written for.
+        prompt = self.build_prompt(transcript) if context is None else self.build_prompt(transcript, context)
+        if customer_errors:
+            prompt += "\n\n" + format_customer_errors(customer_errors)
         response = await self._llm.generate(
             system=self.build_system(),
-            # Without a context, keep the one-argument call that SCRUM-60 overrides were written for.
-            prompt=self.build_prompt(transcript) if context is None else self.build_prompt(transcript, context),
+            prompt=prompt,
             json_schema=output_schema(self._agent, self._criteria.criterion_ids),
         )
         try:
@@ -128,13 +139,3 @@ def _null_criteria(criterion_ids: tuple[str, ...]) -> tuple[CriterionResult, ...
         CriterionResult(criterion_id=cid, score=None, reason=NO_COMPANY_DATA_REASON, evidence_segment_ids=())
         for cid in criterion_ids
     )
-
-
-def load_agent(
-    agent: str, llm: LLMClient, *, rubric: Rubric | None = None, prompts_dir: Path = PROMPTS_DIR
-) -> SpecialistAgent:
-    rubric = rubric if rubric is not None else load_rubric()
-    if agent not in rubric.agents:
-        # Checked before the prompt, so an unknown key reports the rubric, not a missing file.
-        raise AgentConfigError(f"rubric has no agent {agent!r}")
-    return SpecialistAgent(agent, rubric, load_prompt(agent, prompts_dir), llm)

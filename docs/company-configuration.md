@@ -1,78 +1,35 @@
-# Company-scoped evaluation configuration
+# Company settings
 
-Each hotel company has its own specialist roster and rubric. Evaluation does not assume one global rubric or one agent list. This sprint is file-based: there is no Panel screen for editing these files.
+Admin-Backend owns the settings and AIP-Service reads them through its API (SCRUM-96). There are no company files in this repository and no fallback company.
 
-## Admin → AIP contract
+## Where a setting comes from
 
-Admin (or the call metadata on the job) sends `company_id`. That value is the directory name under `config/companies/`. It is not the hotel's display name.
+| Setting | Edited by | Where in the panel |
+|---|---|---|
+| Agent prompt, shared criteria and weights | Super admin | Ajanlar |
+| The company's own criteria and weights, rules, tools and call types | Company admin | Değerlendirme |
+| Address of each tool in the company's OTA API | Company admin | Değerlendirme |
+| Common rules, output format, precheck prompt | Developers | this repository (`app/agents`) |
 
-The aggregate request is `POST /evaluations/{call_id}/aggregate`:
+A company inherits the shared agent and stores only its differences, so a correction of the super admin reaches every company.
 
-```json
-{
-  "company_id": "ege-mavi",
-  "call_type": "cancellation",
-  "agent_results": []
-}
-```
+## Contract
 
-| Field | Meaning |
+`GET /internal/companies/{company_id}/evaluation-config` with the header `X-Service-Token`. `tests/fixtures/company_settings.json` is an example of the answer. AIP-Service checks it in `app/companies/profile.py`.
+
+| Situation | Status of the evaluation request |
 |---|---|
-| `company_id` | Which company profile to load. Required. |
-| `call_type` | Which agent list inside that profile to require. Required. SoW / precheck values: `enquiry`, `booking`, `date_change`, `cancellation`, `complaint`. |
-| `agent_results` | One validated specialist result per selected agent. |
+| Unknown company | `404` |
+| Invalid settings, or no active agent for the call type | `422` |
+| Admin-Backend unreachable, refuses the token, or `ADMIN_SERVICE_URL` / `SERVICE_TOKEN` not set | `503`, after at most 3 tries |
 
-There is no default company. A missing `company_id` is `422`. An unknown `company_id` is `404` with `unknown company_id`. A company directory without `agent_rules.json` is `422` with `missing rules file`. An unknown `call_type` (including the old name `reservation`) is `422`. The service never substitutes another company's files.
+## How the settings are used
 
-All company profiles are loaded and validated when the application starts. An invalid rules file or rubric fails boot, the same way an invalid `app/agents/rubric.json` does. Requests reuse those in-memory profiles.
-
-Specialist runners call `resolve_company_call(company_id, call_type)` and then `load_agent(agent, llm, rubric=profile.rubric)` only for agents in `profile.agents_for(call_type)`.
-
-`build_company_precheck(llm, settings, company_id)` calls `precheck_context` and passes `profile.rules` into `build_precheck`. `app.agents` does not import `app.companies` or `app.evaluation`. Do not open a global `app/agents/rules/agent_rules.json` as if it belonged to the call.
-
-TODO: `kapadokya-konak` has no Mock Hotel API / fixture catalog. Until it has its own hotel data, precheck would fetch Ege Mavi products and product knowledge would be scored against another hotel. Either give companies without a catalog an empty data source, or drop `product_knowledge` from Kapadokya's rules.
-
-## On-disk layout
-
-```
-config/companies/<company_id>/agent_rules.json
-config/companies/<company_id>/rubric/rubric.json
-```
-
-`agent_rules.json` uses the same shape that SCRUM-76's `app/agents/rules/agent_rules.json` will use (`rules_version`, `call_types`, `agents_by_call_type`) plus company identity and a rubric path. When that file lands, company files compose with it: one shape decides which agents run.
-
-```json
-{
-  "company_id": "ege-mavi",
-  "company_name": "Ege Mavi Otel",
-  "rules_version": "ege-mavi-rules-1",
-  "rubric": "rubric/rubric.json",
-  "call_types": ["enquiry", "booking", "date_change", "cancellation", "complaint"],
-  "agents_by_call_type": {
-    "enquiry": ["communication", "product_knowledge", "sales", "procedure", "problem_resolution"],
-    "booking": ["communication", "product_knowledge", "sales", "procedure", "problem_resolution"],
-    "date_change": ["communication", "product_knowledge", "procedure", "problem_resolution"],
-    "cancellation": ["communication", "product_knowledge", "procedure", "problem_resolution"],
-    "complaint": ["communication", "product_knowledge", "procedure", "problem_resolution"]
-  }
-}
-```
-
-`rubric` is a path relative to the company directory. It must not escape that directory. The rubric file is the same schema as `app/agents/rubric.json` (`rubric_version`, `scale`, `agents`, `scoring`). `rubric_version` is what specialist results and the aggregate response record. Changing a company's criteria or weights means bumping that version.
-
-Agent keys match the real agents: `product_knowledge` (criteria `PK1`, `PK2`) and `problem_resolution`. `sales` and `procedure` stay as placeholders until those agents exist. Every agent named in `agents_by_call_type` must exist in that company's rubric. The rubric may contain extra agents; those are not required for a call that did not select them.
-
-## Sample companies
-
-| `company_id` | Name | Booking agents | Cancellation agents | Rubric version |
-|---|---|---|---|---|
-| `ege-mavi` | Ege Mavi Otel | communication, product_knowledge, sales, procedure, problem_resolution | communication, product_knowledge, procedure, problem_resolution | `ege-mavi-1` |
-| `kapadokya-konak` | Kapadokya Konak | communication, product_knowledge, problem_resolution | communication, problem_resolution | `kapadokya-1` |
-
-Kapadokya's communication criteria emphasize naming the konak and explaining the cave room, and they drop the closing criterion. Its rubric still defines a sales agent, but no call type selects it.
-
-`kapadokya-konak` is a config sample only. The Mock Hotel API and the fixture catalog (SCRUM-76) describe one company, Ege Mavi Otel. There is no Kapadokya hotel data to fetch.
-
-## Aggregate
-
-`POST /evaluations/{call_id}/aggregate` requires a result for each agent selected for that `company_id` and `call_type`, and no others. It does not require every agent in the rubric. A cancellation at Ege Mavi can be scored without a sales result even though sales is in `ege-mavi-1`. Coverage and the weighted score use only the selected agents' criteria. The response `rubric_version` is the company rubric's version. Results stamped with a different version are rejected with `422`.
+- The system prompt is: agent prompt, criteria, company rules, common rules, output format. Company text is put on one line, so it cannot open a section of its own.
+- An agent sees only the lookups of the tools the company selected for it. Product knowledge without tools is not scored.
+- A tool address is a template with the place of the value in braces: `https://ota.example/v1/products/{product_id}`. A tool has one address in the company. The product list is read from the part before the braces.
+- The tools are `get_product`, `get_availability`, `get_hotel` and `get_procedure`. `get_hotel` (SCRUM-97) returns the facilities on record. It is called once for each hotel of the matched products; the hotel ID comes from the product list.
+- `OTA_TIMEOUT_S` limits each lookup. An unknown ID (404) or a refused input (422) is a failed lookup. A timeout, a connection error, a 5xx or a changed `data_version` stops the evaluation. There are no retries.
+- Without an address for a tool, that tool is not offered. There is no fallback to sample data.
+- Company admins type the addresses, so AIP-Service refuses one inside our own network unless `OTA_PRIVATE_HOSTS` names its `host:port`. It also follows no redirects.
+- The response carries `config_version`, a hash of the settings. Admin-Backend keeps the settings behind each version.

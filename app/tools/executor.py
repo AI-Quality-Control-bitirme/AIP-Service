@@ -1,6 +1,6 @@
 """Validates and runs the tool calls an agent makes, and records every one of them.
 
-Nothing reaches `HotelData` unless the tool name is allow-listed and the arguments
+Nothing reaches `OtaData` unless the tool name is allow-listed and the arguments
 validate. Every call, accepted or rejected, becomes a `ToolRecord` (the audit trail)
 and one log line. Argument values are logged only for calls that succeeded, i.e.
 values the catalog recognised; any other value may be text copied from the
@@ -15,8 +15,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.tools.hotel_data import HotelData, ToolError
-from app.tools.specs import TOOL_DEFS, GetAvailabilityArgs, tool_specs
+from app.tools.ota_data import OtaData, ToolError
+from app.tools.specs import (
+    TOOL_DEFS,
+    GetAvailabilityArgs,
+    GetHotelArgs,
+    GetProcedureArgs,
+    GetProductArgs,
+    tool_specs,
+)
 
 logger = logging.getLogger("app.tools")
 
@@ -77,13 +84,13 @@ def _validation_message(name: str, exc: ValidationError) -> str:
 class ToolExecutor:
     def __init__(
         self,
-        hotel: HotelData,
+        ota: OtaData,
         *,
         evaluation_id: str,
         correlation_id: str | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
-        self._hotel = hotel
+        self._ota = ota
         self._evaluation_id = evaluation_id
         self._correlation_id = correlation_id
         self._clock = clock
@@ -93,8 +100,14 @@ class ToolExecutor:
     def records(self) -> tuple[ToolRecord, ...]:
         return tuple(self._records)
 
+    @property
+    def tools(self) -> frozenset[str]:
+        """The tools this company can answer."""
+        return self._ota.tools
+
     def tool_specs(self) -> tuple[dict[str, Any], ...]:
-        return tool_specs()
+        """Only the tools this company can answer are offered to the LLM."""
+        return tuple(spec for spec in tool_specs() if spec["name"] in self.tools)
 
     def reject(self, name: str, args: Any, caller: str, code: ErrorCode, message: str) -> ToolRecord:
         """Record a call that was refused before dispatch (not allow-listed, over a cap, ...)."""
@@ -140,12 +153,16 @@ class ToolExecutor:
         )
 
     async def _dispatch(self, name: str, args: BaseModel) -> dict[str, Any]:
-        if name == "get_product":
-            return await self._hotel.get_product(args.product_id)
-        if name == "get_availability":
-            assert isinstance(args, GetAvailabilityArgs)
-            return await self._hotel.get_availability(args.product_id, args.arrival, args.departure)
-        return await self._hotel.get_procedure(args.call_type)
+        match args:
+            case GetProductArgs():
+                return await self._ota.get_product(args.product_id)
+            case GetAvailabilityArgs():
+                return await self._ota.get_availability(args.product_id, args.arrival, args.departure)
+            case GetHotelArgs():
+                return await self._ota.get_hotel(args.hotel_id)
+            case GetProcedureArgs():
+                return await self._ota.get_procedure(args.call_type)
+        raise AssertionError(f"no dispatch for {name}")
 
     def _add(self, **fields: Any) -> ToolRecord:
         record = ToolRecord(

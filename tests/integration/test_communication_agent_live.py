@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import Transcript, load_agent
+from app.agents import Transcript
 from app.config import Settings
 from app.llm import LLMClient
 from app.llm.providers.gemini import GeminiProvider
+from tests.support import load_agent
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 

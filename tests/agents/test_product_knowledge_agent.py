@@ -5,13 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from app.agents import AgentConfigError, AgentOutputError, load_agent
+from app.agents import AgentConfigError, AgentOutputError
 from app.agents.precheck import CompanyData, Lookup
-from app.agents.prompts import load_prompt, render_system
-from app.agents.rubric import load_rubric
+from app.agents.prompts import render_system
 from app.agents.validation import output_schema
 from app.llm import LLMClient
 from app.llm.providers.fake import FakeProvider
+from tests.support import load_agent, load_prompt, load_rubric
 
 pytestmark = pytest.mark.anyio
 
@@ -39,7 +39,7 @@ def test_rubric_has_pk_criteria_and_new_version():
     rubric = load_rubric()
     assert rubric.rubric_version == "draft-0.3"
     pk = rubric.agents["product_knowledge"]
-    assert pk.title == "Product knowledge"
+    assert pk.title == "Ürün ve fiyat"
     assert pk.criterion_ids == ("PK1", "PK2")
     assert pk.criteria[0].name == "Price and availability"
     assert pk.criteria[1].name == "Rate plan terms"

@@ -21,6 +21,15 @@ class ProductMatch(BaseModel):
     evidence_segment_ids: tuple[str, ...]
 
 
+class CustomerError(BaseModel):
+    """A mistake of the customer. It explains the call and never counts against the representative."""
+
+    model_config = ConfigDict(frozen=True)
+
+    description: str
+    evidence_segment_ids: tuple[str, ...]
+
+
 class Stay(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -35,6 +44,7 @@ class PrecheckExtraction(BaseModel):
     call_type_evidence_segment_ids: tuple[str, ...]
     products: tuple[ProductMatch, ...]
     stay: Stay
+    customer_errors: tuple[CustomerError, ...] = ()
     flags: tuple[str, ...]
 
 
@@ -45,6 +55,8 @@ def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
 def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
     """Shape only, for the provider's structured output. The rules are checked in validation."""
     segment_ids = {"type": "array", "items": {"type": "string"}}
+    # Without a catalog no ID is possible, and an empty enum is not a valid schema.
+    product_id = _nullable({"type": "string", "enum": list(product_ids)}) if product_ids else {"type": "null"}
     return {
         "type": "object",
         "properties": {
@@ -56,7 +68,7 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
                     "type": "object",
                     "properties": {
                         "mention": {"type": "string"},
-                        "product_id": _nullable({"type": "string", "enum": list(product_ids)}),
+                        "product_id": product_id,
                         "evidence_segment_ids": segment_ids,
                     },
                     "required": ["mention", "product_id", "evidence_segment_ids"],
@@ -70,6 +82,14 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
                 },
                 "required": ["arrival_date", "departure_date"],
             },
+            "customer_errors": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"description": {"type": "string"}, "evidence_segment_ids": segment_ids},
+                    "required": ["description", "evidence_segment_ids"],
+                },
+            },
         },
-        "required": ["call_type", "call_type_evidence_segment_ids", "products", "stay"],
+        "required": ["call_type", "call_type_evidence_segment_ids", "products", "stay", "customer_errors"],
     }

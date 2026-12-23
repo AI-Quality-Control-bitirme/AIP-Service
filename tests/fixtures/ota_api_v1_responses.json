@@ -1,0 +1,496 @@
+{
+ "/v1/products": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "products": [
+    {
+     "product_id": "STD-FLEX",
+     "name": "Standart Oda - Esnek Fiyat",
+     "hotel_id": "EGE",
+     "hotel_name": "Ege Mavi Otel",
+     "room_type": "STD",
+     "room_name": "Standart Oda",
+     "rate_plan": "FLEX",
+     "rate_plan_name": "Esnek Fiyat"
+    },
+    {
+     "product_id": "STD-NRF",
+     "name": "Standart Oda - İadesiz Fiyat",
+     "hotel_id": "EGE",
+     "hotel_name": "Ege Mavi Otel",
+     "room_type": "STD",
+     "room_name": "Standart Oda",
+     "rate_plan": "NRF",
+     "rate_plan_name": "İadesiz Fiyat"
+    },
+    {
+     "product_id": "DLX-FLEX",
+     "name": "Deluxe Deniz Manzaralı Oda - Esnek Fiyat",
+     "hotel_id": "EGE",
+     "hotel_name": "Ege Mavi Otel",
+     "room_type": "DLX",
+     "room_name": "Deluxe Deniz Manzaralı Oda",
+     "rate_plan": "FLEX",
+     "rate_plan_name": "Esnek Fiyat"
+    },
+    {
+     "product_id": "DLX-NRF",
+     "name": "Deluxe Deniz Manzaralı Oda - İadesiz Fiyat",
+     "hotel_id": "EGE",
+     "hotel_name": "Ege Mavi Otel",
+     "room_type": "DLX",
+     "room_name": "Deluxe Deniz Manzaralı Oda",
+     "rate_plan": "NRF",
+     "rate_plan_name": "İadesiz Fiyat"
+    },
+    {
+     "product_id": "FAM-FLEX",
+     "name": "Aile Suiti - Esnek Fiyat",
+     "hotel_id": "EGE",
+     "hotel_name": "Ege Mavi Otel",
+     "room_type": "FAM",
+     "room_name": "Aile Suiti",
+     "rate_plan": "FLEX",
+     "rate_plan_name": "Esnek Fiyat"
+    }
+   ]
+  }
+ },
+ "/v1/products/STD-FLEX": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "STD-FLEX",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "room_type": "STD",
+   "room_name": "Standart Oda",
+   "view": "şehir manzarası",
+   "max_guests": 2,
+   "rate_plan": "FLEX",
+   "rate_plan_name": "Esnek Fiyat",
+   "weekday_price_per_night": 2200,
+   "weekend_price_per_night": 2600,
+   "weekend_nights": [
+    "Friday",
+    "Saturday"
+   ],
+   "currency": "TRY",
+   "breakfast_included": false,
+   "breakfast_addon_per_person_per_night": 350,
+   "cancellation": "Girişe 3 gün veya daha fazla varken ücretsiz iptal. Son 3 gün içinde iptalde ilk gece ücreti alınır.",
+   "modification": "Girişe 3 gün veya daha fazla varken ücretsiz tarih değişikliği (fiyat farkı uygulanır)."
+  }
+ },
+ "/v1/products/STD-NRF": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "STD-NRF",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "room_type": "STD",
+   "room_name": "Standart Oda",
+   "view": "şehir manzarası",
+   "max_guests": 2,
+   "rate_plan": "NRF",
+   "rate_plan_name": "İadesiz Fiyat",
+   "weekday_price_per_night": 1870,
+   "weekend_price_per_night": 2210,
+   "weekend_nights": [
+    "Friday",
+    "Saturday"
+   ],
+   "currency": "TRY",
+   "breakfast_included": false,
+   "breakfast_addon_per_person_per_night": 350,
+   "cancellation": "Ücretsiz iptal yoktur. İptal edilirse ücret iadesi yapılmaz, ödenen tutarın tamamı kesilir.",
+   "modification": "Tarih değişikliği yapılamaz."
+  }
+ },
+ "/v1/products/DLX-FLEX": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "DLX-FLEX",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "room_type": "DLX",
+   "room_name": "Deluxe Deniz Manzaralı Oda",
+   "view": "deniz manzarası",
+   "max_guests": 2,
+   "rate_plan": "FLEX",
+   "rate_plan_name": "Esnek Fiyat",
+   "weekday_price_per_night": 3200,
+   "weekend_price_per_night": 3800,
+   "weekend_nights": [
+    "Friday",
+    "Saturday"
+   ],
+   "currency": "TRY",
+   "breakfast_included": false,
+   "breakfast_addon_per_person_per_night": 350,
+   "cancellation": "Girişe 3 gün veya daha fazla varken ücretsiz iptal. Son 3 gün içinde iptalde ilk gece ücreti alınır.",
+   "modification": "Girişe 3 gün veya daha fazla varken ücretsiz tarih değişikliği (fiyat farkı uygulanır)."
+  }
+ },
+ "/v1/products/DLX-NRF": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "DLX-NRF",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "room_type": "DLX",
+   "room_name": "Deluxe Deniz Manzaralı Oda",
+   "view": "deniz manzarası",
+   "max_guests": 2,
+   "rate_plan": "NRF",
+   "rate_plan_name": "İadesiz Fiyat",
+   "weekday_price_per_night": 2720,
+   "weekend_price_per_night": 3230,
+   "weekend_nights": [
+    "Friday",
+    "Saturday"
+   ],
+   "currency": "TRY",
+   "breakfast_included": false,
+   "breakfast_addon_per_person_per_night": 350,
+   "cancellation": "Ücretsiz iptal yoktur. İptal edilirse ücret iadesi yapılmaz, ödenen tutarın tamamı kesilir.",
+   "modification": "Tarih değişikliği yapılamaz."
+  }
+ },
+ "/v1/products/FAM-FLEX": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "FAM-FLEX",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "room_type": "FAM",
+   "room_name": "Aile Suiti",
+   "view": "bahçe manzarası",
+   "max_guests": 4,
+   "rate_plan": "FLEX",
+   "rate_plan_name": "Esnek Fiyat",
+   "weekday_price_per_night": 4500,
+   "weekend_price_per_night": 5200,
+   "weekend_nights": [
+    "Friday",
+    "Saturday"
+   ],
+   "currency": "TRY",
+   "breakfast_included": false,
+   "breakfast_addon_per_person_per_night": 350,
+   "cancellation": "Girişe 3 gün veya daha fazla varken ücretsiz iptal. Son 3 gün içinde iptalde ilk gece ücreti alınır.",
+   "modification": "Girişe 3 gün veya daha fazla varken ücretsiz tarih değişikliği (fiyat farkı uygulanır)."
+  }
+ },
+ "/v1/products/STD-FLEX/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "STD-FLEX",
+   "arrival_date": "2026-11-14",
+   "departure_date": "2026-11-16",
+   "nights": [
+    {
+     "night_of": "2026-11-14",
+     "weekday": "Saturday",
+     "weekend": true,
+     "price": 2600,
+     "available": true
+    },
+    {
+     "night_of": "2026-11-15",
+     "weekday": "Sunday",
+     "weekend": false,
+     "price": 2200,
+     "available": true
+    }
+   ],
+   "all_nights_available": true,
+   "total_price_one_room": 4800,
+   "currency": "TRY"
+  }
+ },
+ "/v1/products/STD-NRF/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "STD-NRF",
+   "arrival_date": "2026-11-14",
+   "departure_date": "2026-11-16",
+   "nights": [
+    {
+     "night_of": "2026-11-14",
+     "weekday": "Saturday",
+     "weekend": true,
+     "price": 2210,
+     "available": true
+    },
+    {
+     "night_of": "2026-11-15",
+     "weekday": "Sunday",
+     "weekend": false,
+     "price": 1870,
+     "available": true
+    }
+   ],
+   "all_nights_available": true,
+   "total_price_one_room": 4080,
+   "currency": "TRY"
+  }
+ },
+ "/v1/products/DLX-FLEX/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "DLX-FLEX",
+   "arrival_date": "2026-11-14",
+   "departure_date": "2026-11-16",
+   "nights": [
+    {
+     "night_of": "2026-11-14",
+     "weekday": "Saturday",
+     "weekend": true,
+     "price": 3800,
+     "available": true
+    },
+    {
+     "night_of": "2026-11-15",
+     "weekday": "Sunday",
+     "weekend": false,
+     "price": 3200,
+     "available": true
+    }
+   ],
+   "all_nights_available": true,
+   "total_price_one_room": 7000,
+   "currency": "TRY"
+  }
+ },
+ "/v1/products/DLX-NRF/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "DLX-NRF",
+   "arrival_date": "2026-11-14",
+   "departure_date": "2026-11-16",
+   "nights": [
+    {
+     "night_of": "2026-11-14",
+     "weekday": "Saturday",
+     "weekend": true,
+     "price": 3230,
+     "available": true
+    },
+    {
+     "night_of": "2026-11-15",
+     "weekday": "Sunday",
+     "weekend": false,
+     "price": 2720,
+     "available": true
+    }
+   ],
+   "all_nights_available": true,
+   "total_price_one_room": 5950,
+   "currency": "TRY"
+  }
+ },
+ "/v1/products/FAM-FLEX/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "product_id": "FAM-FLEX",
+   "arrival_date": "2026-11-14",
+   "departure_date": "2026-11-16",
+   "nights": [
+    {
+     "night_of": "2026-11-14",
+     "weekday": "Saturday",
+     "weekend": true,
+     "price": 5200,
+     "available": true
+    },
+    {
+     "night_of": "2026-11-15",
+     "weekday": "Sunday",
+     "weekend": false,
+     "price": 4500,
+     "available": true
+    }
+   ],
+   "all_nights_available": true,
+   "total_price_one_room": 9700,
+   "currency": "TRY"
+  }
+ },
+ "/v1/procedures/enquiry": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "call_type": "enquiry",
+   "required_steps": [
+    {
+     "step_id": "greet_with_agency_and_name",
+     "description": "Acente adını ve kendi adını söyleyerek karşılamak."
+    },
+    {
+     "step_id": "give_price_and_availability",
+     "description": "Sorulan tarihler için müsaitlik ve fiyat bilgisini vermek."
+    }
+   ]
+  }
+ },
+ "/v1/procedures/booking": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "call_type": "booking",
+   "required_steps": [
+    {
+     "step_id": "greet_with_agency_and_name",
+     "description": "Acente adını ve kendi adını söyleyerek karşılamak."
+    },
+    {
+     "step_id": "collect_guest_name_and_phone",
+     "description": "Misafirin adını soyadını ve telefon numarasını almak."
+    },
+    {
+     "step_id": "state_cancellation_policy",
+     "description": "Rezervasyonu onaylamadan önce seçilen fiyat planının iptal ve değişiklik koşullarını müşteriye açıkça söylemek."
+    },
+    {
+     "step_id": "read_back_summary_and_reference",
+     "description": "Tarih, oda, fiyat planı ve kişi sayısını özetlemek ve rezervasyon numarası vermek."
+    }
+   ]
+  }
+ },
+ "/v1/procedures/date_change": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "call_type": "date_change",
+   "required_steps": [
+    {
+     "step_id": "verify_reservation_number_and_name",
+     "description": "İşlemden önce rezervasyon numarasını ve misafir adını doğrulamak."
+    },
+    {
+     "step_id": "explain_price_difference_or_fee",
+     "description": "Fiyat farkını veya değişiklik koşulunu açıklamak."
+    },
+    {
+     "step_id": "confirm_new_dates_and_reference",
+     "description": "Yeni tarihleri teyit etmek ve referans numarası vermek."
+    }
+   ]
+  }
+ },
+ "/v1/procedures/cancellation": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "call_type": "cancellation",
+   "required_steps": [
+    {
+     "step_id": "verify_reservation_number_and_name",
+     "description": "İşlemden önce rezervasyon numarasını ve misafir adını doğrulamak."
+    },
+    {
+     "step_id": "explain_cancellation_fee",
+     "description": "Fiyat planına göre iptal ücretini veya iade durumunu doğru açıklamak."
+    },
+    {
+     "step_id": "confirm_cancellation_and_reference",
+     "description": "İptali teyit etmek ve iptal numarası vermek."
+    }
+   ]
+  }
+ },
+ "/v1/procedures/complaint": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "call_type": "complaint",
+   "required_steps": [
+    {
+     "step_id": "verify_reservation_number_and_name",
+     "description": "Rezervasyon numarasını ve misafir adını doğrulamak."
+    },
+    {
+     "step_id": "acknowledge_and_apologize",
+     "description": "Şikayeti dinlediğini göstermek ve özür dilemek."
+    },
+    {
+     "step_id": "give_next_step_and_timeframe",
+     "description": "Somut bir sonraki adım ve zaman bilgisi vermek."
+    }
+   ]
+  }
+ },
+ "/v1/products/XXX": {
+  "status": 404,
+  "body": {
+   "detail": "Unknown product_id: XXX",
+   "data_version": "v1"
+  }
+ },
+ "/v1/products/XXX/availability?arrival_date=2026-11-14&departure_date=2026-11-16": {
+  "status": 404,
+  "body": {
+   "detail": "Unknown product_id: XXX",
+   "data_version": "v1"
+  }
+ },
+ "/v1/procedures/refund": {
+  "status": 404,
+  "body": {
+   "detail": "Unknown call_type: refund",
+   "data_version": "v1"
+  }
+ },
+ "/v1/hotels/EGE": {
+  "status": 200,
+  "body": {
+   "data_version": "v1",
+   "hotel_id": "EGE",
+   "hotel_name": "Ege Mavi Otel",
+   "region": "Ege",
+   "facilities": [
+    "Açık havuz",
+    "Özel plaj",
+    "Ücretsiz otopark"
+   ]
+  }
+ },
+ "/v1/hotels/XXX": {
+  "status": 404,
+  "body": {
+   "detail": "Unknown hotel_id: XXX",
+   "data_version": "v1"
+  }
+ },
+ "/v1/products/DLX-NRF/availability?arrival_date=2026-11-16&departure_date=2026-11-14": {
+  "status": 422,
+  "body": {
+   "detail": "departure_date must be after arrival_date",
+   "data_version": "v1"
+  }
+ },
+ "/v1/products/DLX-NRF/availability?arrival_date=2026-11-14&departure_date=2027-11-14": {
+  "status": 422,
+  "body": {
+   "detail": "the stay may be at most 30 nights",
+   "data_version": "v1"
+  }
+ }
+}

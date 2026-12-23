@@ -1,6 +1,6 @@
-"""Argument models and declarations of the hotel tools.
+"""Argument models and declarations of the OTA tools.
 
-The models are the only gate between LLM-produced arguments and `HotelData`:
+The models are the only gate between LLM-produced arguments and `OtaData`:
 a call is dispatched only if its arguments validate here. The declarations
 (`tool_specs`) are what the LLM is told about the tools.
 """
@@ -12,22 +12,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_NIGHTS = 30
 _DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
-# Catalog-style ids only: free text from the LLM must never reach the hotel or the log.
-_PRODUCT_ID_PATTERN = r"^[A-Z0-9]+(-[A-Z0-9]+)*$"
+# Catalog-style ids only: free text from the LLM must never reach the OTA or the log.
+_ID_PATTERN = r"^[A-Z0-9]+(-[A-Z0-9]+)*$"
 
 
 class GetProductArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     product_id: str = Field(
-        min_length=1, max_length=32, pattern=_PRODUCT_ID_PATTERN, description="Product id, e.g. DLX-NRF"
+        min_length=1, max_length=32, pattern=_ID_PATTERN, description="Product id, e.g. DLX-NRF"
     )
 
 
 class GetAvailabilityArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    product_id: str = Field(min_length=1, max_length=32, pattern=_PRODUCT_ID_PATTERN)
+    product_id: str = Field(min_length=1, max_length=32, pattern=_ID_PATTERN)
     arrival_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
     departure_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
 
@@ -54,6 +54,14 @@ class GetAvailabilityArgs(BaseModel):
         return date.fromisoformat(self.departure_date)
 
 
+class GetHotelArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hotel_id: str = Field(
+        min_length=1, max_length=32, pattern=_ID_PATTERN, description="The hotel_id of a product, e.g. EGE"
+    )
+
+
 class GetProcedureArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -72,7 +80,7 @@ TOOL_DEFS: dict[str, ToolDef] = {
     for d in (
         ToolDef(
             "get_product",
-            "Returns the room type, rate plan, nightly prices, breakfast add-on price, "
+            "Returns the hotel, room type, rate plan, nightly prices, breakfast add-on price, "
             "cancellation and modification terms of a product.",
             GetProductArgs,
         ),
@@ -81,6 +89,11 @@ TOOL_DEFS: dict[str, ToolDef] = {
             "Returns availability and price for each night between arrival_date (inclusive) "
             "and departure_date (exclusive), and the total price for one room.",
             GetAvailabilityArgs,
+        ),
+        ToolDef(
+            "get_hotel",
+            "Returns the name, region and facilities of a hotel.",
+            GetHotelArgs,
         ),
         ToolDef(
             "get_procedure",
