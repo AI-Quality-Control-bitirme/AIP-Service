@@ -176,4 +176,4 @@ The mock service represents an online travel agency (OTA), not a hotel. The agen
 
 - Catalog: `agency`, `hotels`, and a `hotel_id` on every room type. Products carry `hotel_id`, `hotel_name` and `region`. Paths and product IDs stay the same; `data_version` becomes `v2`.
 - Names: `OTA_PRIVATE_HOSTS`, `tool_endpoints`, `OtaData`, package `ota_api`, service `mock-ota-api`.
-- The SoW and the Jira cards still say "Mock Hotel API". Renaming the GitHub repository is a separate decision.
+- The GitHub repository and Compose service are `Mock-OTA-API` and `mock-ota-api`.

@@ -16,7 +16,7 @@ The project also expects controlled tool calling by the LLM ("controlled tool ca
 - Unit tests with the Fake provider only (AC14). A real-LLM report on the 8 SCRUM-28 transcripts against `answer_key.json`.
 
 ## Non-goals
-The mock hotel API and its HTTP adapter (SCRUM-77/90), a product-list tool, per-company rules or catalogs (SCRUM-89), changing `SpecialistAgent` to use the runner (first agent card that needs tools), an HTTP endpoint, job pipeline, correlation IDs or storing results, scoring, the other four agents.
+The mock OTA API and its HTTP adapter (SCRUM-77/90), a product-list tool, per-company rules or catalogs (SCRUM-89), changing `SpecialistAgent` to use the runner (first agent card that needs tools), an HTTP endpoint, job pipeline, correlation IDs or storing results, scoring, the other four agents.
 
 ## Anti-goals
 - Company data reaching the agents without passing through the tool executor (no LLM-invented prices or terms in `company_data`).
