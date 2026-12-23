@@ -229,6 +229,7 @@ async def test_one_failing_agent_does_not_lose_the_others(failure, caplog):
     assert scores == {**dict.fromkeys(ALL_AGENTS, 5), "sales": None}
     assert result["overall_score"] == 100.0
     assert result["review_required"] is True
+    assert result["failed_agents"] == ["sales"]
     assert "agent=sales" in caplog.text and "correlation_id=corr-1" in caplog.text
 
 
@@ -285,3 +286,11 @@ async def test_the_facilities_reach_only_the_agent_that_has_the_hotel_tool():
 
     _, provider = await run(with_agent("product_knowledge", tools=["get_product"]), precheck_answer(), COM, PK)
     assert "get_hotel" not in provider.requests[2].prompt
+
+
+async def test_an_evaluation_with_every_agent_names_no_failed_agent():
+    result, _ = await run(
+        five_agents(), precheck_answer(), *(answer(key, **{criterion: 5}) for key, criterion in ALL_AGENTS.items())
+    )
+
+    assert result["failed_agents"] == []

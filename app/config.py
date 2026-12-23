@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     llm_model: str = "gemini-3.5-flash-lite"
     llm_timeout_s: float = Field(default=30, gt=0)
     llm_max_retries: int = Field(default=3, ge=0, le=3)
+    # Seconds one evaluation may spend waiting for the provider's rate limit in total. Keep it well
+    # below AIP_TIMEOUT_SECONDS of Admin-Backend (180), which gives up on the whole evaluation.
+    llm_rate_limit_wait_s: float = Field(default=100, ge=0)
 
     # Precheck (app/agents/precheck): rounds in which the LLM may call OTA tools.
     precheck_max_tool_rounds: int = Field(default=3, ge=0, le=3)

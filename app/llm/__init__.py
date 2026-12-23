@@ -4,6 +4,7 @@ from app.llm.client import LLMClient
 from app.llm.errors import (
     LLMError,
     LLMPermanentError,
+    LLMRateLimitError,
     LLMRetriesExhaustedError,
     LLMTimeoutError,
     LLMTransientError,
@@ -26,6 +27,7 @@ __all__ = [
     "LLMError",
     "LLMPermanentError",
     "LLMProvider",
+    "LLMRateLimitError",
     "LLMRequest",
     "LLMResponse",
     "LLMRetriesExhaustedError",

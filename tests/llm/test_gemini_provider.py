@@ -6,7 +6,7 @@ import httpx2
 import pytest
 from google.genai import errors, types
 
-from app.llm import LLMPermanentError, LLMRequest, LLMTimeoutError, LLMTransientError
+from app.llm import LLMPermanentError, LLMRateLimitError, LLMRequest, LLMTimeoutError, LLMTransientError
 from app.llm.providers.gemini import GeminiProvider
 from app.llm.providers.gemini import adapter
 
@@ -131,3 +131,30 @@ def test_default_client_disables_sdk_retries(monkeypatch):
     assert recorded["api_key"] == "test-key"
     assert recorded["http_options"].timeout == 30000
     assert recorded["http_options"].retry_options.attempts == 1
+
+
+def rate_limit(message="Quota exceeded.", details=()):
+    body = {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": message, "details": list(details)}
+    return errors.APIError(429, {"error": body})
+
+
+RETRY_INFO = {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "52.5s"}
+
+
+@pytest.mark.parametrize(
+    ("error", "delay"),
+    [
+        (rate_limit(details=[{"@type": "other"}, RETRY_INFO]), 52.5),
+        (rate_limit("Quota exceeded.\nPlease retry in 14.457341291s."), 14.457341291),
+        (rate_limit("Please retry in 6.8s.", details=[RETRY_INFO]), 52.5),
+        (rate_limit(details=[{**RETRY_INFO, "retryDelay": "soon"}]), None),
+        (rate_limit(), None),
+    ],
+)
+async def test_rate_limit_carries_the_delay_gemini_asks_for(error, delay):
+    provider, _ = make_provider(error)
+
+    with pytest.raises(LLMRateLimitError) as caught:
+        await provider.generate(request())
+
+    assert caught.value.retry_after_s == delay
