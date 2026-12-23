@@ -260,3 +260,11 @@ def test_a_customer_error_without_a_description_or_evidence_is_dropped(bad, flag
 def test_customer_errors_of_the_wrong_type_do_not_reject_the_answer():
     result = _validate(_output(customer_errors="none"))
     assert result.customer_errors == () and result.flags == ("customer_errors: must be a list",)
+
+
+def test_ivr_excluded_from_evidence_and_unknown_ids_ignored():
+    result = _validate(_output(ivr_segment_ids=["S1", "S2", "S2", "X"]))
+    assert result.ivr_segment_ids == ("S1", "S2")
+    assert not result.call_type_evidence_segment_ids
+    assert result.products[0].evidence_segment_ids == ("S3",)
+    assert _validate(_output()).ivr_segment_ids == ()

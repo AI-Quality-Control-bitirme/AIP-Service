@@ -255,3 +255,17 @@ async def test_run_logs_one_summary_line(transcript, caplog):
     assert f"evaluation_id={result.evaluation_id}" in lines[0]
     assert "correlation_id=corr-9" in lines[0]
     assert "call_type=booking" in lines[0]
+
+
+async def test_ivr_only_needs_review_without_specialists(transcript, monkeypatch):
+    from app.evaluation import run as pipeline
+
+    monkeypatch.setattr(pipeline, "HttpOtaData", lambda *args, **kwargs: load_fixture())
+    reply = answer(ivr_segment_ids=sorted(transcript.segment_ids), products=[], call_type=None)
+    result = await pipeline.evaluate_call(
+        call_id=transcript.call_id, profile=profile(), transcript=transcript,
+        llm=LLMClient(FakeProvider([reply]), timeout_s=5, max_retries=0), settings=Settings(),
+    )
+    assert result["review_required"] and result["overall_score"] is None
+    assert result["agents"] == []
+    assert set(result["ivr_segment_ids"]) == transcript.segment_ids
