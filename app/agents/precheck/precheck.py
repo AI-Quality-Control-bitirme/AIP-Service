@@ -20,14 +20,16 @@ from app.agents.precheck.rules import AgentRules
 from app.agents.precheck.schema import (
     CustomerError, PrecheckExtraction, ProductMatch, Stay, TranscriptCorrection, precheck_output_schema,
 )
-from app.agents.precheck.spelling import known_names, merge_corrections
+from app.agents.precheck.spelling import (
+    catalog_hotel_names, known_names, merge_corrections, names_from_product,
+)
 from app.agents.precheck.validation import validate_extraction
 from app.agents.prompts import format_transcript
 from app.agents.tool_loop import LoopUsage, run_tool_loop
 from app.agents.transcript import Transcript
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.ota_data import OtaData, ProductSummary
+from app.tools.ota_data import OtaData, ProductSummary, ToolError
 
 logger = logging.getLogger("app.agents")
 
@@ -84,7 +86,11 @@ class Precheck:
         return self._max_tool_rounds
 
     def _build_system(
-        self, call_date: date | None, products: tuple[ProductSummary, ...], product_id: str | None = None
+        self,
+        call_date: date | None,
+        products: tuple[ProductSummary, ...],
+        product_id: str | None = None,
+        product_info: str = "not given",
     ) -> str:
         index = "\n".join(
             f"- {p.product_id}: " + ", ".join(filter(None, (p.hotel_name, p.room_name, p.rate_plan_name)))
@@ -95,10 +101,27 @@ class Precheck:
             .replace("{{PRODUCT_INDEX}}", index)
             .replace("{{CALL_DATE}}", call_date.isoformat() if call_date else "unknown")
             .replace("{{PRODUCT_ID}}", product_id or "not given")
+            .replace("{{PRODUCT_INFO}}", product_info)
         )
         if "{{" in system:
             raise AgentConfigError("unfilled placeholder in the precheck prompt")
         return system
+
+    async def _uploaded_product(self, product_id: str | None) -> tuple[str, tuple[str, ...], str | None]:
+        if not product_id:
+            return "not given", (), None
+        try:
+            data = await self._ota.get_product(product_id)
+        except ToolError:
+            return f"product_id {product_id} (lookup failed)", (), None
+        lines = [f"product_id: {product_id}"]
+        for key in ("hotel_name", "region", "room_name", "rate_plan_name", "view"):
+            value = data.get(key)
+            if isinstance(value, str) and value.strip():
+                lines.append(f"{key}: {value.strip()}")
+        hotel_name = data.get("hotel_name")
+        hotel = hotel_name.strip() if isinstance(hotel_name, str) and hotel_name.strip() else None
+        return "\n".join(lines), names_from_product(data), hotel
 
     async def run(
         self,
@@ -111,6 +134,7 @@ class Precheck:
         """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected."""
         catalog = await self._ota.list_products()
         product_ids = frozenset(p.product_id for p in catalog)
+        product_info, product_names, uploaded_hotel = await self._uploaded_product(product_id)
         evaluation_id = uuid4().hex
         executor = ToolExecutor(self._ota, evaluation_id=evaluation_id, correlation_id=correlation_id)
 
@@ -118,7 +142,7 @@ class Precheck:
             self._llm,
             executor,
             caller="precheck",
-            system=self._build_system(call_date, catalog, product_id),
+            system=self._build_system(call_date, catalog, product_id, product_info),
             prompt=format_transcript(transcript),
             json_schema=precheck_output_schema([p.product_id for p in catalog]),
             max_tool_rounds=self._max_tool_rounds,
@@ -135,8 +159,15 @@ class Precheck:
             exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
             raise
         extraction, uploaded_flags = _with_uploaded_product(extraction, product_id, product_ids)
-        names = known_names(self._ota.company_name, catalog)
-        corrections = merge_corrections(transcript, extraction.transcript_corrections, names)
+        names = known_names(self._ota.company_name, catalog, product_names)
+        uploaded_hotels = ({"hotel_name": uploaded_hotel},) if uploaded_hotel else ()
+        corrections = merge_corrections(
+            transcript,
+            extraction.transcript_corrections,
+            names,
+            extraction.ivr_segment_ids,
+            hotel_names=catalog_hotel_names(catalog, uploaded_hotels),
+        )
         extraction = extraction.model_copy(update={"transcript_corrections": corrections})
         company_data, extra_lookups, backfill_flags = await backfill(
             extraction, executor, {p.product_id: p.hotel_id for p in catalog}
