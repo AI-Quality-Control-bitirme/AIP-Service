@@ -75,6 +75,17 @@ async def test_valid_output(transcript):
     assert result.company_data.procedure.status == "ok"
 
 
+async def test_uploaded_product_details_reach_the_precheck_prompt(transcript):
+    provider, precheck = make([answer()])
+    await run(precheck, transcript, product_id="DLX-FLEX")
+
+    system = provider.requests[0].system
+    assert "Uploaded product_id: DLX-FLEX" in system
+    assert "hotel_name: Ege Mavi Otel" in system
+    assert "region: Ege" in system
+    assert "room_name:" in system
+
+
 async def test_uploaded_product_id_is_looked_up_even_if_the_llm_misses_it(transcript):
     missed = answer(products=[{"mention": "superior", "product_id": None, "evidence_segment_ids": ["S3"]}])
     _, precheck = make([missed])

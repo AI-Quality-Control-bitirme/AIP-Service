@@ -71,11 +71,11 @@ PK = answer("product_knowledge", PK1=0, PK2=5)
 
 async def test_precheck_spelling_fixes_reach_the_specialist_and_the_draft():
     transcript = Transcript.model_validate({"call_id": "C1", "segments": [
-        {"segment_id": "S1", "speaker": "representative", "start": 0, "end": 1, "text": "Adem Pira, Nisan burada."},
+        {"segment_id": "S1", "speaker": "representative", "start": 0, "end": 1, "text": "Ege Mavi Otell, Nisan burada."},
         {"segment_id": "S2", "speaker": "customer", "start": 1, "end": 2, "text": "Tamam."},
     ]})
     provider = FakeProvider([
-        precheck_answer(transcript_corrections=[{"segment_id": "S1", "text": "Adempira, Nisan burada."}]),
+        precheck_answer(transcript_corrections=[{"segment_id": "S1", "text": "Ege Mavi Otel, Nisan burada."}]),
         COM, PK,
     ])
     with http_server(sample_ota_api) as (url, _):
@@ -89,8 +89,8 @@ async def test_precheck_spelling_fixes_reach_the_specialist_and_the_draft():
                 ota_private_hosts=f"other:1, {url.removeprefix('http://')}",
             ),
         )
-    assert result["transcript_corrections"][0]["text"] == "Adempira, Nisan burada."
-    assert "Adempira, Nisan burada." in provider.requests[1].prompt
+    assert result["transcript_corrections"][0]["text"] == "Ege Mavi Otel, Nisan burada."
+    assert "Ege Mavi Otel, Nisan burada." in provider.requests[1].prompt
     greeting = next(c for a in result["agents"] if a["agent"] == "communication" for c in a["criteria"] if c["criterion_id"] == "COM1")
     politeness = next(c for a in result["agents"] if a["agent"] == "communication" for c in a["criteria"] if c["criterion_id"] == "COM2")
     assert {item["tool"] for item in greeting["tools_used"]} >= {"get_product"}
