@@ -37,6 +37,7 @@ class PrecheckResult(BaseModel):
 
     evaluation_id: str
     correlation_id: str | None
+    ivr_segment_ids: tuple[str, ...] = ()
     call_type: str | None
     call_type_evidence_segment_ids: tuple[str, ...]
     products: tuple[ProductMatch, ...]
@@ -121,6 +122,7 @@ class Precheck:
         selected = self._rules.select_agents(extraction.call_type)
         flags = (*extraction.flags, *backfill_flags)
         result = PrecheckResult(
+            ivr_segment_ids=extraction.ivr_segment_ids,
             evaluation_id=evaluation_id,
             correlation_id=correlation_id,
             call_type=extraction.call_type,

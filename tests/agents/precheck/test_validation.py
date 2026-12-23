@@ -231,3 +231,11 @@ def test_null_product_id_is_flagged_and_product_kept():
     )
     assert result.products[0].product_id is None
     assert "products[0].product_id: not matched" in result.flags
+
+
+def test_ivr_excluded_from_evidence_and_unknown_ids_ignored():
+    result = _validate(_output(ivr_segment_ids=["S1", "S2", "S2", "X"]))
+    assert result.ivr_segment_ids == ("S1", "S2")
+    assert not result.call_type_evidence_segment_ids
+    assert result.products[0].evidence_segment_ids == ("S3",)
+    assert _validate(_output()).ivr_segment_ids == ()

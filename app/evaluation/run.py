@@ -31,6 +31,14 @@ async def evaluate_call(
     except (PrecheckOutputError, LLMError, AgentError) as exc:
         raise RuntimeError(f"precheck failed: {exc}") from exc
 
+    ivr = set(checked.ivr_segment_ids)
+    live = tuple(s for s in transcript.segments if s.segment_id not in ivr)
+    if not live:
+        return {
+            "call_id": call_id, "call_type": None, "ivr_segment_ids": list(checked.ivr_segment_ids),
+            "overall_score": None, "review_required": True, "agents": [],
+        }
+    transcript = Transcript(call_id=transcript.call_id, segments=live)
     call_type = checked.call_type or "enquiry"
     profile = resolve_company_call(company_id, call_type)
     selected = tuple(
@@ -59,6 +67,7 @@ async def evaluate_call(
     return {
         "call_id": call_id,
         "call_type": call_type,
+        "ivr_segment_ids": list(checked.ivr_segment_ids),
         "overall_score": scored.overall_score,
         "review_required": scored.review_required,
         "agents": [

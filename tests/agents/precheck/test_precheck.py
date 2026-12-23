@@ -264,3 +264,18 @@ def test_build_precheck_uses_setting():
 
     assert isinstance(precheck, Precheck)
     assert precheck.max_tool_rounds == 1
+
+
+async def test_ivr_only_needs_review_without_specialists(transcript, monkeypatch):
+    from app.evaluation import run as pipeline
+
+    _, precheck = make([answer(ivr_segment_ids=sorted(transcript.segment_ids), products=[], call_type=None)])
+    monkeypatch.setattr(pipeline, "get_company", lambda _: None)
+    monkeypatch.setattr(pipeline, "build_company_precheck", lambda *_: precheck)
+    result = await pipeline.evaluate_call(
+        call_id=transcript.call_id, company_id="test", transcript=transcript,
+        llm=precheck._llm, settings=Settings(),
+    )
+    assert result["review_required"] and result["overall_score"] is None
+    assert result["agents"] == []
+    assert set(result["ivr_segment_ids"]) == transcript.segment_ids

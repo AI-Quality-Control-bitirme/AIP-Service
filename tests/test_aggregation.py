@@ -158,7 +158,7 @@ def test_application_loads_companies_once_when_created(monkeypatch):
             assert response.status_code == 200
 
     assert load_count == 1
-    assert set(app.state.companies) == {"ege-mavi", "kapadokya-konak"}
+    assert set(app.state.companies) == {"ege-mavi", "kapadokya-konak", "e6ae0246-7471-47bd-8806-2947db9ec199"}
 
 
 def test_application_creation_fails_when_company_config_is_invalid(monkeypatch):

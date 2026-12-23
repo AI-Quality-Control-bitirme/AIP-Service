@@ -131,7 +131,7 @@ def test_missing_rules_file(tmp_path: Path):
 
 def test_load_all_companies_loads_shipped_profiles():
     profiles = load_all_companies()
-    assert set(profiles) == {"ege-mavi", "kapadokya-konak"}
+    assert set(profiles) == {"ege-mavi", "kapadokya-konak", "e6ae0246-7471-47bd-8806-2947db9ec199"}
     assert profiles["ege-mavi"].agents_for("booking")[0] == "communication"
 
 

@@ -31,6 +31,7 @@ class Stay(BaseModel):
 class PrecheckExtraction(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    ivr_segment_ids: tuple[str, ...] = ()
     call_type: str | None
     call_type_evidence_segment_ids: tuple[str, ...]
     products: tuple[ProductMatch, ...]
@@ -49,6 +50,7 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "call_type": _nullable({"type": "string", "enum": list(CALL_TYPES)}),
+            "ivr_segment_ids": segment_ids,
             "call_type_evidence_segment_ids": segment_ids,
             "products": {
                 "type": "array",
@@ -71,5 +73,5 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
                 "required": ["arrival_date", "departure_date"],
             },
         },
-        "required": ["call_type", "call_type_evidence_segment_ids", "products", "stay"],
+        "required": ["ivr_segment_ids", "call_type", "call_type_evidence_segment_ids", "products", "stay"],
     }

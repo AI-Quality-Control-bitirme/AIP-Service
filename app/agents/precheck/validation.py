@@ -31,6 +31,8 @@ def validate_extraction(
     data = _check_structure(text)
     flags: list[str] = []
 
+    ivr = _known_ids(data.get("ivr_segment_ids", []), "ivr_segment_ids", segment_ids, flags)
+    segment_ids = set(segment_ids).difference(ivr)
     call_type = data.get("call_type")
     if call_type is None:
         flags.append("call_type: not identified")
@@ -53,6 +55,7 @@ def validate_extraction(
             products.append(product)
 
     return PrecheckExtraction(
+        ivr_segment_ids=tuple(dict.fromkeys(ivr)),
         call_type=call_type,
         call_type_evidence_segment_ids=call_evidence,
         products=tuple(products),
