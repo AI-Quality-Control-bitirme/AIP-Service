@@ -37,6 +37,16 @@ class Stay(BaseModel):
     departure_date: date | None
 
 
+class TranscriptCorrection(BaseModel):
+    """A likely STT spelling fix. `original` is filled after validation."""
+
+    model_config = ConfigDict(frozen=True)
+
+    segment_id: str
+    text: str
+    original: str = ""
+
+
 class PrecheckExtraction(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -46,6 +56,7 @@ class PrecheckExtraction(BaseModel):
     products: tuple[ProductMatch, ...]
     stay: Stay
     customer_errors: tuple[CustomerError, ...] = ()
+    transcript_corrections: tuple[TranscriptCorrection, ...] = ()
     flags: tuple[str, ...]
 
 
@@ -92,6 +103,17 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
                     "required": ["description", "evidence_segment_ids"],
                 },
             },
+            "transcript_corrections": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"segment_id": {"type": "string"}, "text": {"type": "string"}},
+                    "required": ["segment_id", "text"],
+                },
+            },
         },
-        "required": ["ivr_segment_ids", "call_type", "call_type_evidence_segment_ids", "products", "stay", "customer_errors"],
+        "required": [
+            "ivr_segment_ids", "call_type", "call_type_evidence_segment_ids", "products", "stay",
+            "customer_errors", "transcript_corrections",
+        ],
     }

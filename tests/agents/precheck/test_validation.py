@@ -262,6 +262,32 @@ def test_customer_errors_of_the_wrong_type_do_not_reject_the_answer():
     assert result.customer_errors == () and result.flags == ("customer_errors: must be a list",)
 
 
+def test_missing_transcript_corrections_are_empty():
+    assert _validate(_output()).transcript_corrections == ()
+
+
+def test_a_spelling_correction_of_a_known_segment_is_kept():
+    result = validate_extraction(
+        _output(transcript_corrections=[{"segment_id": "S1", "text": "Adempira, Nisan burada."}]),
+        segment_ids=SEGMENTS,
+        product_ids=PRODUCTS,
+        segment_texts={"S1": "Adem Pira, Nisan burada.", "S2": "x", "S3": "y"},
+    )
+    assert result.transcript_corrections[0].text == "Adempira, Nisan burada."
+    assert result.transcript_corrections[0].original == "Adem Pira, Nisan burada."
+
+
+def test_a_rewrite_that_changes_the_segment_too_much_is_dropped():
+    result = validate_extraction(
+        _output(transcript_corrections=[{"segment_id": "S1", "text": "Bu tamamen başka bir cümle ve fiyat 9999 lira."}]),
+        segment_ids=SEGMENTS,
+        product_ids=PRODUCTS,
+        segment_texts={"S1": "Alo.", "S2": "x", "S3": "y"},
+    )
+    assert result.transcript_corrections == ()
+    assert "transcript_corrections[0]: rewrite too large, removed" in result.flags
+
+
 def test_ivr_excluded_from_evidence_and_unknown_ids_ignored():
     result = _validate(_output(ivr_segment_ids=["S1", "S2", "S2", "X"]))
     assert result.ivr_segment_ids == ("S1", "S2")

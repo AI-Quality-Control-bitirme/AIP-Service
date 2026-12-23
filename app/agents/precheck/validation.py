@@ -19,13 +19,13 @@ from typing import Any
 
 from app.agents.errors import PrecheckOutputError
 from app.agents.precheck.rules import CALL_TYPES
-from app.agents.precheck.schema import CustomerError, PrecheckExtraction, ProductMatch, Stay
+from app.agents.precheck.schema import CustomerError, PrecheckExtraction, ProductMatch, Stay, TranscriptCorrection
 
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def validate_extraction(
-    text: str, *, segment_ids: Set[str], product_ids: Set[str]
+    text: str, *, segment_ids: Set[str], product_ids: Set[str], segment_texts: dict[str, str] | None = None
 ) -> PrecheckExtraction:
     """Return the checked extraction, or raise PrecheckOutputError."""
     data = _check_structure(text)
@@ -61,6 +61,9 @@ def validate_extraction(
         products=tuple(products),
         stay=_check_stay(data["stay"], flags),
         customer_errors=_check_customer_errors(data.get("customer_errors", []), segment_ids, flags),
+        transcript_corrections=_check_transcript_corrections(
+            data.get("transcript_corrections", []), segment_ids, flags, segment_texts
+        ),
         flags=tuple(flags),
     )
 
@@ -155,6 +158,44 @@ def _check_customer_errors(value: Any, segment_ids: Set[str], flags: list[str]) 
         else:
             errors.append(CustomerError(description=description.strip(), evidence_segment_ids=evidence))
     return tuple(errors)
+
+
+def _check_transcript_corrections(
+    value: Any, segment_ids: Set[str], flags: list[str], segment_texts: dict[str, str] | None
+) -> tuple[TranscriptCorrection, ...]:
+    """Keep only spelling-sized edits of known segments. A bad item is dropped."""
+    if not isinstance(value, list):
+        flags.append("transcript_corrections: must be a list")
+        return ()
+    corrections = []
+    seen: set[str] = set()
+    for i, item in enumerate(value):
+        label = f"transcript_corrections[{i}]"
+        if not isinstance(item, dict):
+            flags.append(f"{label}: must be an object, removed")
+            continue
+        segment_id = item.get("segment_id")
+        text = item.get("text")
+        if not isinstance(segment_id, str) or segment_id not in segment_ids:
+            flags.append(f"{label}: unknown id")
+            continue
+        if segment_id in seen:
+            flags.append(f"{label}: duplicate id, removed")
+            continue
+        if not isinstance(text, str) or not text.strip():
+            flags.append(f"{label}: no text, removed")
+            continue
+        cleaned = text.strip()
+        original = (segment_texts or {}).get(segment_id)
+        if original is not None:
+            if cleaned == original:
+                continue
+            if abs(len(cleaned) - len(original)) > max(24, len(original) // 2):
+                flags.append(f"{label}: rewrite too large, removed")
+                continue
+        seen.add(segment_id)
+        corrections.append(TranscriptCorrection(segment_id=segment_id, text=cleaned, original=original or ""))
+    return tuple(corrections)
 
 
 def _check_stay(stay: dict, flags: list[str]) -> Stay:

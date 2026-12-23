@@ -37,6 +37,7 @@ class EvaluateBody(BaseModel):
 
     company_id: str = Field(min_length=1)
     correlation_id: str | None = None
+    product_id: str | None = Field(default=None, min_length=1, max_length=32)
     transcript: Transcript
 
 
@@ -102,6 +103,7 @@ async def evaluate_uploaded_call(
             llm=build_llm_client(settings),
             settings=settings,
             correlation_id=body.correlation_id,
+            product_id=body.product_id.upper() if body.product_id else None,
         )
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

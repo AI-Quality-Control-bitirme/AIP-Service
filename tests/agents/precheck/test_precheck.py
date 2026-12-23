@@ -75,6 +75,16 @@ async def test_valid_output(transcript):
     assert result.company_data.procedure.status == "ok"
 
 
+async def test_uploaded_product_id_is_looked_up_even_if_the_llm_misses_it(transcript):
+    missed = answer(products=[{"mention": "superior", "product_id": None, "evidence_segment_ids": ["S3"]}])
+    _, precheck = make([missed])
+    result = await run(precheck, transcript, product_id="DLX-FLEX")
+
+    assert [p.product_id for p in result.products][0] == "DLX-FLEX"
+    assert result.company_data.products[0].args == {"product_id": "DLX-FLEX"}
+    assert result.company_data.products[0].status == "ok"
+
+
 async def test_schema_and_tool_options_sent_to_llm(transcript):
     provider, precheck = make([answer()], max_tool_rounds=2)
     await run(precheck, transcript)

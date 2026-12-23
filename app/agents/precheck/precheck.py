@@ -17,7 +17,10 @@ from pydantic import BaseModel, ConfigDict
 from app.agents.errors import AgentConfigError, PrecheckOutputError
 from app.agents.precheck.backfill import CompanyData, Lookup, backfill
 from app.agents.precheck.rules import AgentRules
-from app.agents.precheck.schema import CustomerError, ProductMatch, Stay, precheck_output_schema
+from app.agents.precheck.schema import (
+    CustomerError, PrecheckExtraction, ProductMatch, Stay, TranscriptCorrection, precheck_output_schema,
+)
+from app.agents.precheck.spelling import known_names, merge_corrections
 from app.agents.precheck.validation import validate_extraction
 from app.agents.prompts import format_transcript
 from app.agents.tool_loop import LoopUsage, run_tool_loop
@@ -42,6 +45,7 @@ class PrecheckResult(BaseModel):
     products: tuple[ProductMatch, ...]
     stay: Stay
     customer_errors: tuple[CustomerError, ...] = ()
+    transcript_corrections: tuple[TranscriptCorrection, ...] = ()
     company_data: CompanyData
     extra_lookups: tuple[Lookup, ...]
     selected_agents: tuple[str, ...]
@@ -79,7 +83,9 @@ class Precheck:
     def max_tool_rounds(self) -> int:
         return self._max_tool_rounds
 
-    def _build_system(self, call_date: date | None, products: tuple[ProductSummary, ...]) -> str:
+    def _build_system(
+        self, call_date: date | None, products: tuple[ProductSummary, ...], product_id: str | None = None
+    ) -> str:
         index = "\n".join(
             f"- {p.product_id}: " + ", ".join(filter(None, (p.hotel_name, p.room_name, p.rate_plan_name)))
             for p in products
@@ -88,13 +94,19 @@ class Precheck:
             self._template.replace("{{COMPANY}}", self._ota.company_name)
             .replace("{{PRODUCT_INDEX}}", index)
             .replace("{{CALL_DATE}}", call_date.isoformat() if call_date else "unknown")
+            .replace("{{PRODUCT_ID}}", product_id or "not given")
         )
         if "{{" in system:
             raise AgentConfigError("unfilled placeholder in the precheck prompt")
         return system
 
     async def run(
-        self, transcript: Transcript, *, call_date: date | None = None, correlation_id: str | None = None
+        self,
+        transcript: Transcript,
+        *,
+        call_date: date | None = None,
+        correlation_id: str | None = None,
+        product_id: str | None = None,
     ) -> PrecheckResult:
         """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected."""
         catalog = await self._ota.list_products()
@@ -106,7 +118,7 @@ class Precheck:
             self._llm,
             executor,
             caller="precheck",
-            system=self._build_system(call_date, catalog),
+            system=self._build_system(call_date, catalog, product_id),
             prompt=format_transcript(transcript),
             json_schema=precheck_output_schema([p.product_id for p in catalog]),
             max_tool_rounds=self._max_tool_rounds,
@@ -114,18 +126,25 @@ class Precheck:
         )
         try:
             extraction = validate_extraction(
-                loop.text, segment_ids=transcript.segment_ids, product_ids=product_ids
+                loop.text,
+                segment_ids=transcript.segment_ids,
+                product_ids=product_ids,
+                segment_texts={segment.segment_id: segment.text for segment in transcript.segments},
             )
         except PrecheckOutputError as exc:
             exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
             raise
+        extraction, uploaded_flags = _with_uploaded_product(extraction, product_id, product_ids)
+        names = known_names(self._ota.company_name, catalog)
+        corrections = merge_corrections(transcript, extraction.transcript_corrections, names)
+        extraction = extraction.model_copy(update={"transcript_corrections": corrections})
         company_data, extra_lookups, backfill_flags = await backfill(
             extraction, executor, {p.product_id: p.hotel_id for p in catalog}
         )
 
         # Null call type selects no agents (Can, 2026-12-10, provisional): see docs/superpowers/specs/2026-12-10-precheck-tool-calling-design.md
         selected = self._rules.select_agents(extraction.call_type)
-        flags = (*extraction.flags, *backfill_flags)
+        flags = (*extraction.flags, *uploaded_flags, *backfill_flags)
         result = PrecheckResult(
             ivr_segment_ids=extraction.ivr_segment_ids,
             evaluation_id=evaluation_id,
@@ -135,6 +154,7 @@ class Precheck:
             products=extraction.products,
             stay=extraction.stay,
             customer_errors=extraction.customer_errors,
+            transcript_corrections=extraction.transcript_corrections,
             company_data=company_data,
             extra_lookups=extra_lookups,
             selected_agents=selected,
@@ -156,3 +176,22 @@ class Precheck:
             len(selected), len(flags), loop.rounds, len(result.tool_calls),
         )
         return result
+
+
+def _with_uploaded_product(
+    extraction: PrecheckExtraction, product_id: str | None, product_ids: frozenset[str]
+) -> tuple[PrecheckExtraction, tuple[str, ...]]:
+    """The upload names the product the tools must look up. Keep any other products the call discussed."""
+    if not product_id:
+        return extraction, ()
+    if product_id not in product_ids:
+        return extraction, (f"uploaded product_id {product_id} is not in the catalog",)
+    if any(item.product_id == product_id for item in extraction.products):
+        products = (
+            next(item for item in extraction.products if item.product_id == product_id),
+            *(item for item in extraction.products if item.product_id != product_id),
+        )
+        return extraction.model_copy(update={"products": products}), ()
+    uploaded = ProductMatch(mention=product_id, product_id=product_id, evidence_segment_ids=())
+    return extraction.model_copy(update={"products": (uploaded, *extraction.products)}), ()
+
