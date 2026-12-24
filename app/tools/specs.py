@@ -6,7 +6,7 @@ a call is dispatched only if its arguments validate here. The declarations
 """
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -30,6 +30,8 @@ class GetAvailabilityArgs(BaseModel):
     product_id: str = Field(min_length=1, max_length=32, pattern=_ID_PATTERN)
     arrival_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
     departure_date: str = Field(pattern=_DATE_PATTERN, description="YYYY-MM-DD")
+    adults: int | None = Field(None, strict=True, ge=1, le=30)
+    child_ages: list[Annotated[int, Field(strict=True, ge=0, le=17)]] | None = Field(None, max_length=29)
 
     @model_validator(mode="after")
     def _check_dates(self) -> "GetAvailabilityArgs":
@@ -39,6 +41,8 @@ class GetAvailabilityArgs(BaseModel):
         except ValueError:
             # A fixed message: the library's text would echo the input value.
             raise ValueError("dates must be real calendar dates in YYYY-MM-DD form") from None
+        if self.child_ages and not self.adults:
+            raise ValueError("child ages require the adult count")
         if departure <= arrival:
             raise ValueError("departure_date must be after arrival_date")
         if (departure - arrival).days > MAX_NIGHTS:
@@ -80,14 +84,14 @@ TOOL_DEFS: dict[str, ToolDef] = {
     for d in (
         ToolDef(
             "get_product",
-            "Returns the hotel, room type, rate plan, nightly prices, breakfast add-on price, "
+            "Returns the hotel, room type, rate plan, payment terms, "
             "cancellation and modification terms of a product.",
             GetProductArgs,
         ),
         ToolDef(
             "get_availability",
             "Returns availability and price for each night between arrival_date (inclusive) "
-            "and departure_date (exclusive), and the total price for one room.",
+            "and departure_date (exclusive). For dated quotes include known adults and child_ages. Check restrictions and confirmation_required before promising availability. Compare card_total, wire_total, payment.wire_discount_percent and remaining_rooms separately.",
             GetAvailabilityArgs,
         ),
         ToolDef(

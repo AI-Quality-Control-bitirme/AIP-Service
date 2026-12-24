@@ -208,7 +208,12 @@ def _check_stay(stay: dict, flags: list[str]) -> Stay:
     elif arrival is not None and departure <= arrival:
         flags.append("stay: departure_date is not after arrival_date, both cleared")
     else:
-        return Stay(arrival_date=arrival, departure_date=departure)
+        adults, ages = stay.get("adults"), stay.get("child_ages")
+        if type(adults) is not int or not 1 <= adults <= 30 or not isinstance(ages, list) or (
+            len(ages) > 29 or any(type(age) is not int or not 0 <= age <= 17 for age in ages)
+        ):
+            adults, ages = None, None
+        return Stay(arrival_date=arrival, departure_date=departure, adults=adults, child_ages=ages)
     return Stay(arrival_date=None, departure_date=None)
 
 

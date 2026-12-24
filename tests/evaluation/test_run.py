@@ -108,6 +108,14 @@ async def test_weights_reach_the_score_and_every_criterion():
     assert result["tool_calls"]
     assert {item["tool"] for item in result["tool_calls"]} >= {"get_product", "get_availability"}
     assert all(item["audit_id"] and "args" in item for item in result["tool_calls"])
+    traces = {item["agent"]: item for item in result["agent_traces"]}
+    assert traces["precheck"]["system_prompt"]
+    assert traces["precheck"]["user_prompt"]
+    assert traces["precheck"]["response"]
+    assert traces["precheck"]["tool_calls"]
+    assert traces["communication"]["system_prompt"]
+    assert traces["communication"]["response"]
+    assert traces["product_knowledge"]["user_prompt"]
     assert {c["criterion_id"]: c["weight"] for a in result["agents"] for c in a["criteria"]} == {
         "COM1": 1.0, "COM2": 1.0, "COM3": 1.0, "PK1": 4.0, "PK2": 1.0,
     }

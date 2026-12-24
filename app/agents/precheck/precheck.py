@@ -26,6 +26,7 @@ from app.agents.precheck.spelling import (
 from app.agents.precheck.validation import validate_extraction
 from app.agents.prompts import format_transcript
 from app.agents.tool_loop import LoopUsage, run_tool_loop
+from app.llm.types import AssistantMessage, Message
 from app.agents.transcript import Transcript
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
@@ -61,6 +62,9 @@ class PrecheckResult(BaseModel):
     usage: LoopUsage
     rounds: int
     raw_text: str
+    system_prompt: str = ""
+    user_prompt: str = ""
+    conversation: tuple[dict, ...] = ()
 
 
 class Precheck:
@@ -137,13 +141,15 @@ class Precheck:
         product_info, product_names, uploaded_hotel = await self._uploaded_product(product_id)
         evaluation_id = uuid4().hex
         executor = ToolExecutor(self._ota, evaluation_id=evaluation_id, correlation_id=correlation_id)
+        system_prompt = self._build_system(call_date, catalog, product_id, product_info)
+        user_prompt = format_transcript(transcript)
 
         loop = await run_tool_loop(
             self._llm,
             executor,
             caller="precheck",
-            system=self._build_system(call_date, catalog, product_id, product_info),
-            prompt=format_transcript(transcript),
+            system=system_prompt,
+            prompt=user_prompt,
             json_schema=precheck_output_schema([p.product_id for p in catalog]),
             max_tool_rounds=self._max_tool_rounds,
             schema_in_tool_rounds=True,
@@ -199,6 +205,9 @@ class Precheck:
             usage=loop.usage,
             rounds=loop.rounds,
             raw_text=loop.text,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            conversation=_conversation(loop.messages),
         )
         logger.info(
             "precheck evaluation_id=%s correlation_id=%s call_type=%s products=%d agents=%d "
@@ -207,6 +216,28 @@ class Precheck:
             len(selected), len(flags), loop.rounds, len(result.tool_calls),
         )
         return result
+
+
+def _conversation(messages: tuple[Message, ...]) -> tuple[dict, ...]:
+    turns: list[dict] = []
+    for message in messages:
+        if isinstance(message, AssistantMessage):
+            turns.append({
+                "role": "assistant",
+                "text": message.text,
+                "tool_calls": [
+                    {"id": call.id, "name": call.name, "args": call.args}
+                    for call in message.tool_calls
+                ],
+            })
+            continue
+        turns.append({
+            "role": "tool",
+            "name": message.name,
+            "call_id": message.call_id,
+            "response": message.response,
+        })
+    return tuple(turns)
 
 
 def _with_uploaded_product(

@@ -106,6 +106,8 @@ async def backfill(
                 "arrival_date": stay.arrival_date.isoformat(),
                 "departure_date": stay.departure_date.isoformat(),
             }
+            if stay.adults:
+                args.update(adults=stay.adults, child_ages=stay.child_ages or [])
             availability.append(await lookup("get_availability", args, f"product_id {pid}"))
 
     hotels: list[Lookup] = []

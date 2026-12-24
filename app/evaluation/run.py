@@ -32,6 +32,34 @@ CRITERION_TOOLS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _precheck_trace(checked, tool_calls: list[dict]) -> dict:
+    return {
+        "agent": "precheck",
+        "system_prompt": checked.system_prompt,
+        "user_prompt": checked.user_prompt,
+        "response": checked.raw_text,
+        "provider": checked.provider,
+        "model": checked.model,
+        "tool_calls": tool_calls,
+        "conversation": list(checked.conversation),
+    }
+
+
+def _agent_trace(result, tools: tuple[str, ...] | list[str], tool_calls: list[dict]) -> dict:
+    wanted = set(tools)
+    return {
+        "agent": result.agent,
+        "system_prompt": result.system_prompt,
+        "user_prompt": result.user_prompt,
+        "response": result.raw_text,
+        "provider": result.provider,
+        "model": result.model,
+        "tool_calls": [item for item in tool_calls if item.get("tool") in wanted],
+        "available_tools": list(tools),
+        "conversation": [],
+    }
+
+
 def _tools_for_criterion(criterion_id: str, tool_calls: list[dict]) -> list[dict]:
     wanted = CRITERION_TOOLS.get(criterion_id, ())
     return [item for item in tool_calls if item.get("tool") in wanted]
@@ -68,6 +96,7 @@ async def evaluate_call(
     live = tuple(s for s in transcript.segments if s.segment_id not in ivr)
     tool_calls = [record.model_dump(mode="json") for record in checked.tool_calls]
     corrections = [item.model_dump(mode="json") for item in checked.transcript_corrections]
+    traces = [_precheck_trace(checked, tool_calls)]
     if not live:
         return {
             "config_version": profile.config_version, "customer_errors": [],
@@ -75,6 +104,7 @@ async def evaluate_call(
             "overall_score": None, "review_required": True, "agents": [],
             "tool_calls": tool_calls,
             "transcript_corrections": corrections,
+            "agent_traces": traces,
         }
     transcript = Transcript(call_id=transcript.call_id, segments=live)
     call_type = checked.call_type or "enquiry"
@@ -87,9 +117,11 @@ async def evaluate_call(
         tools = profile.tools[agent_name]
         needs_context = tools or profile.rubric.agents[agent_name].requires_company_data
         try:
-            results.append(await agent.evaluate(
+            result = await agent.evaluate(
                 transcript, context.limited_to(tools) if needs_context else None, checked.customer_errors
-            ))
+            )
+            results.append(result)
+            traces.append(_agent_trace(result, tools, tool_calls))
         except (AgentOutputError, LLMError) as exc:
             # One failing agent does not throw away the others. Aggregation marks it as not assessed.
             failed.append(agent_name)
@@ -120,6 +152,7 @@ async def evaluate_call(
         "customer_errors": [error.model_dump(mode="json") for error in checked.customer_errors],
         "tool_calls": tool_calls,
         "transcript_corrections": corrections,
+        "agent_traces": traces,
         "agents": [
             {
                 "agent": echo.agent,

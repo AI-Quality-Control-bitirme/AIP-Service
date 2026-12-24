@@ -46,6 +46,7 @@ class ToolLoopResult(BaseModel):
     rounds: int
     records: tuple[ToolRecord, ...]
     usage: LoopUsage
+    messages: tuple[Message, ...] = ()
 
 
 async def run_tool_loop(
@@ -109,6 +110,7 @@ async def run_tool_loop(
             rounds=round_no,
             records=executor.records[first_record:],
             usage=_usage(responses, started, clock),
+            messages=tuple(messages),
         )
 
     raise AssertionError("unreachable")  # the last round has tools closed, so it always returns
