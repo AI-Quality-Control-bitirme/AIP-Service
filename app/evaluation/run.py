@@ -79,6 +79,15 @@ def _final_check_trace(checked) -> dict:
     }
 
 
+def _company_rules(profile: CompanyProfile, results: list[AgentResult]) -> str:
+    sections = []
+    for result in results:
+        rules = profile.prompts.get(result.agent)
+        if rules is not None and rules.company_rules:
+            sections.append(f"## Rules: {result.agent}\n{rules.company_rules}")
+    return "\n\n".join(sections)
+
+
 def _tools_for_criterion(criterion_id: str, tool_calls: list[dict]) -> list[dict]:
     wanted = CRITERION_TOOLS.get(criterion_id, ())
     return [item for item in tool_calls if item.get("tool") in wanted]
@@ -188,7 +197,9 @@ async def evaluate_call(
         raise RuntimeError(f"no agent gave a result: {', '.join(selected)}")
 
     try:
-        reviewed = await FinalCheckAgent(profile.rubric, llm).review(
+        reviewed = await FinalCheckAgent(
+            profile.rubric, llm, company_rules=_company_rules(profile, results),
+        ).review(
             transcript, results, context, checked.customer_errors
         )
         results = list(reviewed.results)

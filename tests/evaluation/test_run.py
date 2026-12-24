@@ -344,6 +344,27 @@ async def test_specialist_agents_run_together():
     assert provider.max_active >= 2
 
 
+async def test_final_check_can_change_one_criterion_without_rewriting_the_rest():
+    revised = json.dumps({
+        "agent": "final_check",
+        "agents": [{
+            "agent": "communication",
+            "criteria": [
+                {"criterion_id": "COM1", "score": 2, "reason": "Selamlama eksik.", "evidence_segment_ids": ["S1"], "customer_error_only": False},
+            ],
+        }],
+    })
+    result, _ = await run(company_settings(), precheck_answer(), COM, PK, final=revised)
+    scores = {
+        criterion["criterion_id"]: criterion["score"]
+        for agent in result["agents"] if agent["agent"] == "communication"
+        for criterion in agent["criteria"]
+    }
+    assert scores == {"COM1": 2, "COM2": 5, "COM3": 5}
+    assert result["failed_agents"] == []
+    assert result["agent_traces"][-1]["changed_agents"] == ["communication"]
+
+
 async def test_final_check_can_change_a_specialist_score():
     revised = json.dumps({
         "agent": "final_check",
@@ -362,4 +383,7 @@ async def test_final_check_can_change_a_specialist_score():
     assert greeting["reason"] == "Selamlama eksik."
     assert result["agent_traces"][-1]["agent"] == "final_check"
     assert result["agent_traces"][-1]["changed_agents"] == ["communication"]
-    assert "Specialist findings" in request_for(provider, "final_check").prompt
+    final_request = request_for(provider, "final_check")
+    assert "Specialist findings" in final_request.prompt
+    assert "COM1" in final_request.system
+    assert "## Evaluation rules" in final_request.system
