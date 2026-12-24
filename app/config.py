@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["critical", "error", "warning", "info", "debug"]
@@ -11,7 +11,9 @@ LLMProviderName = Literal["gemini", "fake"]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True,
+    )
 
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
@@ -27,18 +29,25 @@ class Settings(BaseSettings):
     # below AIP_TIMEOUT_SECONDS of Admin-Backend (180), which gives up on the whole evaluation.
     llm_rate_limit_wait_s: float = Field(default=100, ge=0)
 
-    # Precheck (app/agents/precheck): rounds in which the LLM may call OTA tools.
+    # Precheck (app/agents/precheck): rounds in which the LLM may call company tools.
     precheck_max_tool_rounds: int = Field(default=3, ge=0, le=3)
 
     # Company settings come from Admin-Backend (SCRUM-96). Both are needed for an evaluation.
     admin_service_url: str | None = None
     service_token: SecretStr | None = None
 
-    # Company admins type the addresses of their OTA API. One inside our own network is refused,
-    # except these "host:port" values, separated by commas (the mock OTA API in development).
-    ota_private_hosts: str = ""
-    # Seconds one request to the OTA API may take. A timeout ends the evaluation.
-    ota_timeout_s: float = Field(default=10, gt=0)
+    # Company admins type the addresses of their catalog API. One inside our own network is refused,
+    # except these "host:port" values, separated by commas. OTA_* names stay accepted for existing env files.
+    tool_private_hosts: str = Field(
+        default="",
+        validation_alias=AliasChoices("tool_private_hosts", "TOOL_PRIVATE_HOSTS", "OTA_PRIVATE_HOSTS"),
+    )
+    # Seconds one request to a company tool address may take. A timeout ends the evaluation.
+    tool_timeout_s: float = Field(
+        default=10,
+        gt=0,
+        validation_alias=AliasChoices("tool_timeout_s", "TOOL_TIMEOUT_S", "OTA_TIMEOUT_S"),
+    )
 
     @field_validator("log_level", "llm_provider", mode="before")
     @classmethod
@@ -53,7 +62,7 @@ class Settings(BaseSettings):
 
     @property
     def allowed_private_hosts(self) -> frozenset[str]:
-        return frozenset(item.strip().lower() for item in self.ota_private_hosts.split(",") if item.strip())
+        return frozenset(item.strip().lower() for item in self.tool_private_hosts.split(",") if item.strip())
 
     @model_validator(mode="after")
     def _gemini_needs_a_key(self) -> "Settings":

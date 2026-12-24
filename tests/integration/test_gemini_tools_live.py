@@ -14,7 +14,7 @@ from app.config import Settings
 from app.llm import LLMClient
 from app.llm.providers.gemini import GeminiProvider
 from app.tools.executor import ToolExecutor
-from app.tools.ota_data import load_fixture
+from app.tools.catalog import load_fixture
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 

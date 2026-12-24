@@ -175,5 +175,5 @@ HTTP client library, module names, exact wording of the company rules section, a
 The mock service represents an online travel agency (OTA), not a hotel. The agency sells rooms of several hotels.
 
 - Catalog: `agency`, `hotels`, and a `hotel_id` on every room type. Products carry `hotel_id`, `hotel_name` and `region`. Paths and product IDs stay the same; `data_version` becomes `v2`.
-- Names: `OTA_PRIVATE_HOSTS`, `tool_endpoints`, `OtaData`, package `ota_api`, service `mock-ota-api`.
+- Names: `OTA_PRIVATE_HOSTS`, `tool_endpoints`, `CatalogData`, package `ota_api`, service `mock-ota-api`.
 - The GitHub repository and Compose service are `Mock-OTA-API` and `mock-ota-api`.

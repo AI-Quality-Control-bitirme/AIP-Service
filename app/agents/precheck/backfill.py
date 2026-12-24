@@ -1,4 +1,4 @@
-"""Backfill: make sure every mandatory OTA lookup exists after the LLM's own tool calls.
+"""Backfill: make sure every mandatory catalog lookup exists after the LLM's own tool calls.
 
 The lookups are get_product and get_availability for each matched product, get_hotel for
 each of their hotels when the company gave an address for it, and get_procedure for the

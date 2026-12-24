@@ -1,20 +1,20 @@
-"""Tools the agents may call: read-only OTA data and its execution layer."""
-from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.ota_data import (
-    FixtureOtaData,
-    OtaData,
-    HttpOtaData,
+"""Tools the agents may call: read-only company catalog data and its execution layer."""
+from app.tools.catalog import (
+    CatalogData,
+    FixtureCatalogData,
+    HttpCatalogData,
     ProductSummary,
     ToolError,
     load_fixture,
 )
+from app.tools.executor import ToolExecutor, ToolRecord
 from app.tools.specs import TOOL_DEFS, tool_specs
 
 __all__ = [
     "TOOL_DEFS",
-    "FixtureOtaData",
-    "OtaData",
-    "HttpOtaData",
+    "CatalogData",
+    "FixtureCatalogData",
+    "HttpCatalogData",
     "ProductSummary",
     "ToolError",
     "ToolExecutor",

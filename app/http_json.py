@@ -1,4 +1,4 @@
-"""One GET request that returns a JSON object. Used for the Admin and OTA services.
+"""One GET request that returns a JSON object. Used for the Admin and company catalog services.
 
 The standard library is enough for two read-only calls. It blocks, so the request runs in a
 thread and the service keeps answering during an evaluation.

@@ -1,6 +1,6 @@
 """Precheck (SoW UC06): call type, products, stay and agent selection for one call.
 
-One run asks the LLM (through the shared tool loop, with the OTA tools available),
+One run asks the LLM (through the shared tool loop, with the company tools available),
 validates the answer, backfills the mandatory lookups the LLM did not make, selects the
 specialist agents and returns one auditable result. Transcript text, the LLM's raw
 answer, mentions and flag texts are never logged (AC15).
@@ -30,7 +30,7 @@ from app.llm.types import AssistantMessage, Message
 from app.agents.transcript import Transcript
 from app.llm.client import LLMClient
 from app.tools.executor import ToolExecutor, ToolRecord
-from app.tools.ota_data import OtaData, ProductSummary, ToolError
+from app.tools.catalog import CatalogData, ProductSummary, ToolError
 
 logger = logging.getLogger("app.agents")
 
@@ -71,14 +71,14 @@ class Precheck:
     def __init__(
         self,
         llm: LLMClient,
-        ota: OtaData,
+        catalog: CatalogData,
         rules: AgentRules,
         *,
         max_tool_rounds: int = 3,
         prompt_path: Path = PROMPT_FILE,
     ) -> None:
         self._llm = llm
-        self._ota = ota
+        self._catalog = catalog
         self._rules = rules
         self._max_tool_rounds = max_tool_rounds
         self._template = prompt_path.read_text(encoding="utf-8")
@@ -101,9 +101,9 @@ class Precheck:
             for p in products
         )
         system = (
-            self._template.replace("{{COMPANY}}", self._ota.company_name)
+            self._template.replace("{{COMPANY}}", self._catalog.company_name)
             .replace("{{PRODUCT_INDEX}}", index)
-            .replace("{{CALL_DATE}}", call_date.isoformat() if call_date else "unknown")
+            .replace("{{CALL_DATE}}", (call_date or date.today()).isoformat())
             .replace("{{PRODUCT_ID}}", product_id or "not given")
             .replace("{{PRODUCT_INFO}}", product_info)
         )
@@ -115,7 +115,7 @@ class Precheck:
         if not product_id:
             return "not given", (), None
         try:
-            data = await self._ota.get_product(product_id)
+            data = await self._catalog.get_product(product_id)
         except ToolError:
             return f"product_id {product_id} (lookup failed)", (), None
         lines = [f"product_id: {product_id}"]
@@ -136,11 +136,11 @@ class Precheck:
         product_id: str | None = None,
     ) -> PrecheckResult:
         """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected."""
-        catalog = await self._ota.list_products()
+        catalog = await self._catalog.list_products()
         product_ids = frozenset(p.product_id for p in catalog)
         product_info, product_names, uploaded_hotel = await self._uploaded_product(product_id)
         evaluation_id = uuid4().hex
-        executor = ToolExecutor(self._ota, evaluation_id=evaluation_id, correlation_id=correlation_id)
+        executor = ToolExecutor(self._catalog, evaluation_id=evaluation_id, correlation_id=correlation_id)
         system_prompt = self._build_system(call_date, catalog, product_id, product_info)
         user_prompt = format_transcript(transcript)
 
@@ -165,7 +165,7 @@ class Precheck:
             exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
             raise
         extraction, uploaded_flags = _with_uploaded_product(extraction, product_id, product_ids)
-        names = known_names(self._ota.company_name, catalog, product_names)
+        names = known_names(self._catalog.company_name, catalog, product_names)
         uploaded_hotels = ({"hotel_name": uploaded_hotel},) if uploaded_hotel else ()
         corrections = merge_corrections(
             transcript,
@@ -197,7 +197,7 @@ class Precheck:
             selected_agents=selected,
             flags=flags,
             tool_calls=executor.records,
-            catalog_version=self._ota.catalog_version,
+            catalog_version=self._catalog.catalog_version,
             rules_version=self._rules.rules_version,
             prompt_version=self.prompt_version,
             provider=loop.usage.provider,

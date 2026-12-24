@@ -1,18 +1,21 @@
-"""Run precheck, the selected specialist agents and aggregation for one call."""
+"""Run precheck, the selected specialist agents in parallel, a final check and aggregation."""
 
+import asyncio
 import logging
 from datetime import date
 
 from app.agents import AgentContext, SpecialistAgent, Transcript
 from app.agents.errors import AgentError, AgentOutputError, PrecheckOutputError
+from app.agents.final_check import AGENT as FINAL_CHECK, FinalCheckAgent
 from app.agents.precheck import Precheck
 from app.agents.precheck.spelling import apply_corrections
+from app.agents.result import AgentResult
 from app.aggregation import AggregateResponse, aggregate_agent_results
 from app.companies import CompanyProfile
 from app.config import Settings
 from app.llm.client import LLMClient
 from app.llm.errors import LLMError
-from app.tools.ota_data import HttpOtaData
+from app.tools.catalog import HttpCatalogData
 
 logger = logging.getLogger("app.evaluation")
 
@@ -60,9 +63,51 @@ def _agent_trace(result, tools: tuple[str, ...] | list[str], tool_calls: list[di
     }
 
 
+def _final_check_trace(checked) -> dict:
+    return {
+        "agent": FINAL_CHECK,
+        "system_prompt": checked.system_prompt,
+        "user_prompt": checked.user_prompt,
+        "response": checked.raw_text,
+        "provider": checked.provider,
+        "model": checked.model,
+        "tool_calls": [],
+        "available_tools": [],
+        "conversation": [],
+        "changed_agents": list(checked.changed_agents),
+    }
+
+
 def _tools_for_criterion(criterion_id: str, tool_calls: list[dict]) -> list[dict]:
     wanted = CRITERION_TOOLS.get(criterion_id, ())
     return [item for item in tool_calls if item.get("tool") in wanted]
+
+
+async def _run_specialist(
+    agent_name: str,
+    *,
+    profile: CompanyProfile,
+    llm: LLMClient,
+    transcript: Transcript,
+    context: AgentContext,
+    customer_errors,
+    correlation_id: str | None,
+) -> tuple[str, AgentResult | None]:
+    agent = SpecialistAgent(agent_name, profile.rubric, profile.prompts[agent_name], llm)
+    tools = profile.tools[agent_name]
+    needs_context = tools or profile.rubric.agents[agent_name].requires_company_data
+    try:
+        result = await agent.evaluate(
+            transcript, context.limited_to(tools) if needs_context else None, customer_errors
+        )
+        return agent_name, result
+    except (AgentOutputError, LLMError) as exc:
+        # One failing agent does not throw away the others. Aggregation marks it as not assessed.
+        logger.warning(
+            "agent gave no result agent=%s correlation_id=%s reason=%s: %s",
+            agent_name, correlation_id, type(exc).__name__, exc,
+        )
+        return agent_name, None
 
 
 async def evaluate_call(
@@ -77,13 +122,13 @@ async def evaluate_call(
     product_id: str | None = None,
 ) -> dict:
     """Uses one profile from start to end, so an edit made during the run cannot mix two versions."""
-    ota = HttpOtaData(
+    catalog = HttpCatalogData(
         profile.tool_endpoints,
         company_name=profile.company_name,
         private_hosts=settings.allowed_private_hosts,
-        timeout_s=settings.ota_timeout_s,
+        timeout_s=settings.tool_timeout_s,
     )
-    precheck = Precheck(llm, ota, profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds)
+    precheck = Precheck(llm, catalog, profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds)
     try:
         checked = await precheck.run(
             transcript, call_date=call_date, correlation_id=correlation_id, product_id=product_id
@@ -110,27 +155,43 @@ async def evaluate_call(
     call_type = checked.call_type or "enquiry"
     selected = profile.agents_for(call_type)
     context = AgentContext.from_precheck(checked)
-    results = []
+    outcomes = await asyncio.gather(*[
+        _run_specialist(
+            agent_name,
+            profile=profile,
+            llm=llm,
+            transcript=transcript,
+            context=context,
+            customer_errors=checked.customer_errors,
+            correlation_id=correlation_id,
+        )
+        for agent_name in selected
+    ])
+    results: list[AgentResult] = []
     failed: list[str] = []
+    by_name = {name: result for name, result in outcomes}
     for agent_name in selected:
-        agent = SpecialistAgent(agent_name, profile.rubric, profile.prompts[agent_name], llm)
-        tools = profile.tools[agent_name]
-        needs_context = tools or profile.rubric.agents[agent_name].requires_company_data
-        try:
-            result = await agent.evaluate(
-                transcript, context.limited_to(tools) if needs_context else None, checked.customer_errors
-            )
-            results.append(result)
-            traces.append(_agent_trace(result, tools, tool_calls))
-        except (AgentOutputError, LLMError) as exc:
-            # One failing agent does not throw away the others. Aggregation marks it as not assessed.
+        result = by_name[agent_name]
+        if result is None:
             failed.append(agent_name)
-            logger.warning(
-                "agent gave no result agent=%s correlation_id=%s reason=%s: %s",
-                agent_name, correlation_id, type(exc).__name__, exc,
-            )
+            continue
+        results.append(result)
+        traces.append(_agent_trace(result, profile.tools[agent_name], tool_calls))
     if not results:
         raise RuntimeError(f"no agent gave a result: {', '.join(selected)}")
+
+    try:
+        reviewed = await FinalCheckAgent(profile.rubric, llm).review(
+            transcript, results, context, checked.customer_errors
+        )
+        results = list(reviewed.results)
+        traces.append(_final_check_trace(reviewed))
+    except (AgentOutputError, LLMError) as exc:
+        failed.append(FINAL_CHECK)
+        logger.warning(
+            "final check gave no result correlation_id=%s reason=%s: %s",
+            correlation_id, type(exc).__name__, exc,
+        )
 
     scored: AggregateResponse = aggregate_agent_results(
         call_id, results, profile.rubric, selected_agents=selected

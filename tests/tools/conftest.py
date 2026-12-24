@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools.ota_data import FixtureOtaData, load_fixture
+from app.tools.catalog import FixtureCatalogData, load_fixture
 
 
 @pytest.fixture
@@ -10,5 +10,5 @@ def anyio_backend():
 
 
 @pytest.fixture
-def ota() -> FixtureOtaData:
+def ota() -> FixtureCatalogData:
     return load_fixture()

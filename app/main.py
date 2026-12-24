@@ -13,7 +13,7 @@ from app.config import Settings, get_settings
 def create_app(load_settings: Callable[[], Settings] = get_settings) -> FastAPI:
     app = FastAPI(
         title="AI Evaluation Service",
-        description="Precheck, specialist agents, validation and scoring for recorded hotel reservation calls.",
+        description="Precheck, specialist agents, final check, validation and scoring for recorded customer service calls.",
         version=__version__,
     )
     app.middleware("http")(service_token_check(load_settings))

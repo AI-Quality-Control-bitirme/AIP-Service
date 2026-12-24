@@ -2,7 +2,7 @@ import logging
 import pytest
 
 from app.tools.executor import ToolExecutor
-from app.tools.ota_data import HttpOtaData, OtaData
+from app.tools.catalog import HttpCatalogData, CatalogData
 
 pytestmark = pytest.mark.anyio
 
@@ -208,7 +208,7 @@ async def test_clock_is_injected(spy):
 
 
 def test_spy_satisfies_protocol(spy):
-    assert isinstance(spy, OtaData)
+    assert isinstance(spy, CatalogData)
 
 
 async def test_transcript_like_product_id_is_invalid_args_and_not_logged(executor, spy, caplog):
@@ -244,7 +244,7 @@ async def test_reject_keeps_only_known_arg_names(executor):
 
 
 def test_only_the_tools_with_an_address_are_offered():
-    ota = HttpOtaData({"get_procedure": "https://ota.example/steps/{call_type}"}, company_name="Rezona")
+    ota = HttpCatalogData({"get_procedure": "https://ota.example/steps/{call_type}"}, company_name="Rezona")
     assert [spec["name"] for spec in ToolExecutor(ota, evaluation_id="e").tool_specs()] == ["get_procedure"]
 
 

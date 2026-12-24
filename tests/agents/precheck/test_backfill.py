@@ -5,7 +5,7 @@ import pytest
 from app.agents.precheck.backfill import backfill
 from app.agents.precheck.schema import PrecheckExtraction, ProductMatch, Stay
 from app.tools.executor import ToolExecutor
-from app.tools.ota_data import HttpOtaData, load_fixture
+from app.tools.catalog import HttpCatalogData, load_fixture
 
 pytestmark = pytest.mark.anyio
 
@@ -185,7 +185,7 @@ async def test_each_hotel_is_looked_up_once():
 
 
 async def test_a_company_without_the_hotel_tool_gets_no_hotel_lookup():
-    ota = HttpOtaData({"get_procedure": "https://ota.example/{call_type}"}, company_name="x")
+    ota = HttpCatalogData({"get_procedure": "https://ota.example/{call_type}"}, company_name="x")
     executor = ToolExecutor(ota, evaluation_id="e")
 
     data, _, flags = await backfill(extraction("DLX-NRF", call_type=None), executor, {"DLX-NRF": "EGE"})

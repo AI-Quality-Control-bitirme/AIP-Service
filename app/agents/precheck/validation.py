@@ -14,7 +14,7 @@ A removed product's mention comes from the LLM output, not from the transcript.
 import json
 import re
 from collections.abc import Set
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from app.agents.errors import PrecheckOutputError
@@ -203,18 +203,22 @@ def _check_stay(stay: dict, flags: list[str]) -> Stay:
     departure = _parse_date(stay.get("departure_date"))
     if arrival is _INVALID or departure is _INVALID:
         flags.append("stay: date is not a valid YYYY-MM-DD, both cleared")
-    elif (arrival is None) != (departure is None):
-        flags.append("stay: only one date given, both cleared")
-    elif arrival is not None and departure <= arrival:
+        return Stay(arrival_date=None, departure_date=None)
+    if arrival is not None and departure is None:
+        departure = arrival + timedelta(days=1)
+        flags.append("stay: departure missing, next day used")
+    elif departure is not None and arrival is None:
+        arrival = departure - timedelta(days=1)
+        flags.append("stay: arrival missing, previous day used")
+    if arrival is not None and departure <= arrival:
         flags.append("stay: departure_date is not after arrival_date, both cleared")
-    else:
-        adults, ages = stay.get("adults"), stay.get("child_ages")
-        if type(adults) is not int or not 1 <= adults <= 30 or not isinstance(ages, list) or (
-            len(ages) > 29 or any(type(age) is not int or not 0 <= age <= 17 for age in ages)
-        ):
-            adults, ages = None, None
-        return Stay(arrival_date=arrival, departure_date=departure, adults=adults, child_ages=ages)
-    return Stay(arrival_date=None, departure_date=None)
+        return Stay(arrival_date=None, departure_date=None)
+    adults, ages = stay.get("adults"), stay.get("child_ages")
+    if type(adults) is not int or not 1 <= adults <= 30 or not isinstance(ages, list) or (
+        len(ages) > 29 or any(type(age) is not int or not 0 <= age <= 17 for age in ages)
+    ):
+        adults, ages = None, None
+    return Stay(arrival_date=arrival, departure_date=departure, adults=adults, child_ages=ages)
 
 
 _INVALID = object()

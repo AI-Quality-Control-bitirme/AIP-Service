@@ -1,4 +1,4 @@
-"""One company-scoped evaluation: precheck, selected agents and draft score."""
+"""One company-scoped evaluation: precheck, specialist agents, final check and draft score."""
 
 from app.evaluation.run import evaluate_call
 from app.evaluation.waits import RateLimitWaits

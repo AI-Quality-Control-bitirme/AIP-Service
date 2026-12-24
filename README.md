@@ -1,6 +1,6 @@
 # AI Evaluation Service (AIP-Service)
 
-The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish hotel reservation calls of online travel agencies (OTA) after the transcript is ready. It contains the precheck agent, the tool execution layer for the OTA API, the five specialist agents, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
+The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish customer service calls after the transcript is ready. It contains the precheck agent, the tool execution layer for the company catalog API, the specialist agents, a final check agent, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
 
 Admin-Backend starts an evaluation with `POST /evaluations/{call_id}`. The answer is a draft; nothing is stored here. `failed_agents` names the agents that gave no result; the score is computed without them. While an evaluation runs, `GET /evaluations/{call_id}/progress` says whether it waits for the rate limit of the LLM provider.
 
@@ -75,8 +75,8 @@ pytest -m integration
 | `LLM_RATE_LIMIT_WAIT_S` | `100` | Total seconds one evaluation may wait when the provider's rate limit is reached. The service waits as long as the provider asks. Keep it well below `AIP_TIMEOUT_SECONDS` of Admin-Backend (180). |
 | `ADMIN_SERVICE_URL` | – | Address of Admin-Backend. Needed for an evaluation. |
 | `SERVICE_TOKEN` | – | Secret. The same value as in Admin-Backend. It is sent to Admin-Backend and required on every request to this service. |
-| `OTA_TIMEOUT_S` | `10` | Seconds to wait for one answer of a company's tool address. |
-| `OTA_PRIVATE_HOSTS` | – | `host:port` values inside our own network that a company's tool address may use, separated by commas. Every other private address is refused. |
+| `TOOL_TIMEOUT_S` | `10` | Seconds to wait for one answer of a company's tool address. `OTA_TIMEOUT_S` is still accepted. |
+| `TOOL_PRIVATE_HOSTS` | – | `host:port` values inside our own network that a company's tool address may use, separated by commas. Every other private address is refused. `OTA_PRIVATE_HOSTS` is still accepted. |
 
 Invalid values stop the service at start-up with a validation error.
 
@@ -129,7 +129,7 @@ review_required is true when any configured mandatory criterion is null or any r
 
 ## Health check
 
-`GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, so a problem in Admin-Backend or the OTA API does not show here.
+`GET /health` is a liveness check: it reports that the process is up and which version is running. It does not check external dependencies, so a problem in Admin-Backend or the company catalog API does not show here.
 
 ## Project layout
 
@@ -145,9 +145,9 @@ app/
   aggregation.py   UC08 validation and weighted draft scoring
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
-  agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent
+  agents/          transcript schema, rubric, prompts, output validation, SpecialistAgent, FinalCheckAgent
   agents/precheck/ precheck agent, validation, backfill
-  tools/           OTA data protocol, sample catalog, HTTP client of the OTA API, tool executor
+  tools/           catalog data protocol, sample catalog, HTTP client of the company API, tool executor
   companies/       read a company's settings from Admin-Backend and check them
   evaluation/      one company-scoped evaluation
   http_json.py     GET request that returns JSON

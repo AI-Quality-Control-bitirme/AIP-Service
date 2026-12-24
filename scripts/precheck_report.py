@@ -29,7 +29,7 @@ from app.agents.transcript import Transcript
 from app.config import Settings
 from app.llm.errors import LLMError
 from app.llm.factory import build_llm_client
-from app.tools.ota_data import load_fixture
+from app.tools.catalog import load_fixture
 
 CALL_IDS = tuple(f"T{i:02d}" for i in range(1, 9))
 DEFAULT_DATA = Path("../scrum-28-test/data")

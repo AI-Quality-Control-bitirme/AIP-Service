@@ -12,7 +12,7 @@ from app.llm.client import LLMClient
 from app.llm.errors import LLMPermanentError
 from app.llm.providers.fake import FakeProvider
 from app.llm.types import ProviderOutput, ToolCall
-from app.tools.ota_data import load_fixture
+from app.tools.catalog import load_fixture
 from tests.support import profile
 
 pytestmark = pytest.mark.anyio
@@ -228,7 +228,8 @@ async def test_prompt_has_no_unfilled_placeholders(transcript):
     assert "Ege Mavi Otel" in first
     assert "- DLX-NRF: Ege Mavi Otel, Deluxe Deniz Manzaralı Oda, İadesiz Fiyat" in first
     assert "2026-11-03" in first
-    assert "Call date: unknown" in second
+    assert f"Call date: {date.today().isoformat()}" in second
+    assert "Call date: unknown" not in second
 
 
 async def test_unknown_placeholder_in_template_rejected(transcript, tmp_path: Path):
@@ -281,7 +282,7 @@ async def test_run_logs_one_summary_line(transcript, caplog):
 async def test_ivr_only_needs_review_without_specialists(transcript, monkeypatch):
     from app.evaluation import run as pipeline
 
-    monkeypatch.setattr(pipeline, "HttpOtaData", lambda *args, **kwargs: load_fixture())
+    monkeypatch.setattr(pipeline, "HttpCatalogData", lambda *args, **kwargs: load_fixture())
     reply = answer(ivr_segment_ids=sorted(transcript.segment_ids), products=[], call_type=None)
     result = await pipeline.evaluate_call(
         call_id=transcript.call_id, profile=profile(), transcript=transcript,
