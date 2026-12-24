@@ -46,6 +46,7 @@ class LLMClient:
         self.on_rate_limit_wait: Callable[[float | None], None] = lambda _: None
         self._sleep = sleep
         self._clock = clock
+        self._rate_limit_lock = asyncio.Lock()
 
     @property
     def provider(self) -> LLMProvider:
@@ -145,9 +146,10 @@ class LLMClient:
         if not isinstance(error, LLMRateLimitError) or error.retry_after_s is None:
             return False
         delay_s = max(error.retry_after_s, 0) + 1  # one second of margin
-        if self._rate_limit_waited_s + delay_s > self._rate_limit_wait_s:
-            return False
-        self._rate_limit_waited_s += delay_s
+        async with self._rate_limit_lock:
+            if self._rate_limit_waited_s + delay_s > self._rate_limit_wait_s:
+                return False
+            self._rate_limit_waited_s += delay_s
         logger.warning("llm rate limit provider=%s delay_s=%.0f", self._provider.name, delay_s)
         self.on_rate_limit_wait(delay_s)
         try:

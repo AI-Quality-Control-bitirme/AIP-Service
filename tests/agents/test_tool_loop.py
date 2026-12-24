@@ -7,7 +7,7 @@ from app.llm.providers.fake import FakeProvider
 from app.llm.types import ProviderOutput, ToolCall, ToolResultMessage
 from app.tools.specs import TOOL_DEFS
 from app.tools.executor import ToolExecutor
-from app.tools.ota_data import load_fixture
+from app.tools.catalog import load_fixture
 
 pytestmark = pytest.mark.anyio
 

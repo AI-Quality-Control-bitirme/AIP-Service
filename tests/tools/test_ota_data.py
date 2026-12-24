@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from app.agents.precheck.rules import CALL_TYPES
-from app.tools import ota_data
-from app.tools.ota_data import HttpOtaData, OtaData, ToolError
+from app.tools import catalog
+from app.tools.catalog import HttpCatalogData, CatalogData, ToolError
 from tests.support import http_server, tool_endpoints
 
 pytestmark = pytest.mark.anyio
@@ -56,7 +56,7 @@ async def test_availability_empty_range_has_no_nights(ota):
 
 
 def test_weekend_not_locale_based():
-    assert "strftime" not in Path(ota_data.__file__).read_text(encoding="utf-8")
+    assert "strftime" not in Path(catalog.__file__).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -74,7 +74,7 @@ async def test_unknown_ids_raise_tool_error(ota, call):
 
 
 def test_fixture_satisfies_protocol(ota):
-    assert isinstance(ota, OtaData)
+    assert isinstance(ota, CatalogData)
 
 
 async def test_results_do_not_share_catalog_lists(ota):
@@ -103,13 +103,13 @@ def ota_api(path, headers):
 def http_ota(url, endpoints=None, private_hosts=None, **options):
     """The test server is on a private address, so it must be allowed by name."""
     allowed = frozenset({url.removeprefix("http://")}) if private_hosts is None else private_hosts
-    return HttpOtaData(endpoints or tool_endpoints(url), company_name="Rezona", private_hosts=allowed, **options)
+    return HttpCatalogData(endpoints or tool_endpoints(url), company_name="Rezona", private_hosts=allowed, **options)
 
 
 async def test_http_ota_calls_the_addresses_of_the_tools():
     with http_server(ota_api) as (url, _):
         ota = http_ota(url)
-        assert isinstance(ota, OtaData)
+        assert isinstance(ota, CatalogData)
         [product] = await ota.list_products()
         stay = await ota.get_availability("DLX-NRF", date(2026, 11, 14), date(2026, 11, 16))
     assert (product.hotel_name, ota.catalog_version, ota.company_name) == ("Ege Mavi Otel", "v2", "Rezona")
@@ -132,14 +132,14 @@ async def test_http_ota_unknown_product_is_a_tool_error_and_a_failure_is_not():
         ota = http_ota(url)
         with pytest.raises(ToolError, match="Unknown product_id: XXX"):
             await ota.get_product("XXX")
-        with pytest.raises(RuntimeError, match="OTA API HTTP 500"):
+        with pytest.raises(RuntimeError, match="company API HTTP 500"):
             await ota.get_procedure("booking")
-    with pytest.raises(RuntimeError, match="OTA API unavailable"):
+    with pytest.raises(RuntimeError, match="company API unavailable"):
         await ota.list_products()
 
 
 async def test_a_tool_without_an_address_is_not_offered_and_has_no_data():
-    ota = HttpOtaData({}, company_name="Rezona")
+    ota = HttpCatalogData({}, company_name="Rezona")
     assert ota.tools == frozenset()
     assert await ota.list_products() == ()
     with pytest.raises(ToolError, match="no address for get_procedure"):
@@ -210,13 +210,13 @@ async def test_a_422_with_a_list_of_problems_is_a_tool_error_too():
     body = {"detail": [{"loc": ["query", "arrival_date"], "msg": "bad", "input": "Ayse"}]}
     with http_server(lambda path, headers: (422, body)) as (url, _), pytest.raises(ToolError) as caught:
         await http_ota(url).get_product("DLX-NRF")
-    assert str(caught.value) == "the OTA API refused the input"
+    assert str(caught.value) == "the company API refused the input"
 
 
 @pytest.mark.parametrize("status", [500, 503, 401])
 async def test_a_failing_api_aborts_the_run_without_a_second_try(status):
     with http_server(lambda path, headers: (status, {"detail": "x"})) as (url, requests):
-        with pytest.raises(RuntimeError, match=f"OTA API HTTP {status}"):
+        with pytest.raises(RuntimeError, match=f"company API HTTP {status}"):
             await http_ota(url).get_product("DLX-NRF")
     assert len(requests) == 1
 
@@ -230,7 +230,7 @@ async def test_a_timeout_aborts_the_run():
 
     with http_server(slow) as (url, _):
         ota = http_ota(url, timeout_s=0.05)
-        with pytest.raises(RuntimeError, match="OTA API unavailable: TimeoutError"):
+        with pytest.raises(RuntimeError, match="company API unavailable: TimeoutError"):
             await ota.get_product("DLX-NRF")
         release.set()
 

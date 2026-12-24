@@ -1,6 +1,7 @@
 """Specialist agents of the AI Evaluation Service (SoW §2.3, UC07)."""
 
 from app.agents.agent import SpecialistAgent
+from app.agents.final_check import FinalCheckAgent
 from app.agents.context import AgentContext
 from app.agents.errors import AgentConfigError, AgentError, AgentOutputError
 from app.agents.result import AgentResult, CriterionResult
@@ -14,6 +15,7 @@ __all__ = [
     "AgentResult",
     "CriterionResult",
     "Segment",
+    "FinalCheckAgent",
     "SpecialistAgent",
     "Transcript",
 ]

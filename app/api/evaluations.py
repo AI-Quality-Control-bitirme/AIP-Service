@@ -91,7 +91,7 @@ async def evaluate_uploaded_call(
     body: EvaluateBody,
     loader: Annotated[ProfileLoader, Depends(get_profile_loader)],
 ) -> dict:
-    """Score one transcribed call with the company's agents and the OTA's product data."""
+    """Score one transcribed call with the company's agents and the company's catalog data."""
     settings = get_settings()
     if settings.llm_provider != "gemini":
         raise HTTPException(

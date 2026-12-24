@@ -113,8 +113,6 @@ def test_call_type_without_valid_evidence_flagged():
         {"arrival_date": "2026-02-30", "departure_date": "2026-03-02"},
         {"arrival_date": "2026-11-17", "departure_date": "2026-11-17"},
         {"arrival_date": "2026-11-17", "departure_date": "2026-11-14"},
-        {"arrival_date": "2026-11-14", "departure_date": None},
-        {"arrival_date": None, "departure_date": "2026-11-17"},
     ],
 )
 def test_bad_dates_nulled_and_flagged(stay):
@@ -123,6 +121,20 @@ def test_bad_dates_nulled_and_flagged(stay):
     assert result.stay.departure_date is None
     assert len(result.flags) == 1
     assert result.flags[0].startswith("stay")
+
+
+def test_missing_departure_uses_the_next_day():
+    result = _validate(_output(stay={"arrival_date": "2026-11-14", "departure_date": None}))
+    assert result.stay.arrival_date == date(2026, 11, 14)
+    assert result.stay.departure_date == date(2026, 11, 15)
+    assert result.flags == ("stay: departure missing, next day used",)
+
+
+def test_missing_arrival_uses_the_previous_day():
+    result = _validate(_output(stay={"arrival_date": None, "departure_date": "2026-11-17"}))
+    assert result.stay.arrival_date == date(2026, 11, 16)
+    assert result.stay.departure_date == date(2026, 11, 17)
+    assert result.flags == ("stay: arrival missing, previous day used",)
 
 
 def test_both_dates_null_no_flag():

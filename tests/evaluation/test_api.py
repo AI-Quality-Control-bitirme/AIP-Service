@@ -68,18 +68,18 @@ def test_evaluate_reads_the_settings_once_and_returns_their_version(monkeypatch)
     from app.config import Settings
     from app.llm import LLMClient
     from app.llm.providers.fake import FakeProvider
-    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, precheck_answer
+    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, agent_answers, precheck_answer
 
     monkeypatch.setattr(
         evaluations, "build_llm_client",
-        lambda _: LLMClient(FakeProvider([precheck_answer(), COM, PK]), timeout_s=5),
+        lambda _: LLMClient(FakeProvider([precheck_answer()], by_agent=agent_answers(COM, PK)), timeout_s=5),
     )
     asked = []
 
     with http_server(sample_ota_api) as (url, _):
         settings = Settings(
             _env_file=None, llm_provider="gemini", gemini_api_key="x", precheck_max_tool_rounds=0,
-            ota_private_hosts=url.removeprefix("http://"),
+            tool_private_hosts=url.removeprefix("http://"),
         )
         monkeypatch.setattr(evaluations, "get_settings", lambda: settings)
 
@@ -100,7 +100,7 @@ def test_progress_shows_the_rate_limit_wait_only_while_it_lasts(monkeypatch):
     from app.config import Settings
     from app.llm import LLMClient, LLMRateLimitError
     from app.llm.providers.fake import FakeProvider
-    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, precheck_answer
+    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, agent_answers, precheck_answer
 
     api = client(lambda _: build_profile(company_settings(tool_endpoints=tool_endpoints(url))))
     during = []
@@ -109,14 +109,16 @@ def test_progress_shows_the_rate_limit_wait_only_while_it_lasts(monkeypatch):
         during.append(evaluations.get_progress("C1"))
         during.append(evaluations.get_progress("another-call"))
 
-    provider = FakeProvider([precheck_answer(), LLMRateLimitError("429", retry_after_s=40), COM, PK])
+    answers = agent_answers(COM, PK)
+    answers["communication"] = [LLMRateLimitError("429", retry_after_s=40), COM]
+    provider = FakeProvider([precheck_answer()], by_agent=answers)
     monkeypatch.setattr(
         evaluations, "build_llm_client", lambda _: LLMClient(provider, timeout_s=5, sleep=sleep, rate_limit_wait_s=100)
     )
     with http_server(sample_ota_api) as (url, _):
         settings = Settings(
             _env_file=None, llm_provider="gemini", gemini_api_key="x", precheck_max_tool_rounds=0,
-            ota_private_hosts=url.removeprefix("http://"),
+            tool_private_hosts=url.removeprefix("http://"),
         )
         monkeypatch.setattr(evaluations, "get_settings", lambda: settings)
         body = {"company_id": "c1", "transcript": TRANSCRIPT.model_dump(mode="json")}

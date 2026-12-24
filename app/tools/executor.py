@@ -1,6 +1,6 @@
 """Validates and runs the tool calls an agent makes, and records every one of them.
 
-Nothing reaches `OtaData` unless the tool name is allow-listed and the arguments
+Nothing reaches `CatalogData` unless the tool name is allow-listed and the arguments
 validate. Every call, accepted or rejected, becomes a `ToolRecord` (the audit trail)
 and one log line. Argument values are logged only for calls that succeeded, i.e.
 values the catalog recognised; any other value may be text copied from the
@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from app.tools.ota_data import OtaData, ToolError
+from app.tools.catalog import CatalogData, ToolError
 from app.tools.specs import (
     TOOL_DEFS,
     GetAvailabilityArgs,
@@ -84,13 +84,13 @@ def _validation_message(name: str, exc: ValidationError) -> str:
 class ToolExecutor:
     def __init__(
         self,
-        ota: OtaData,
+        catalog: CatalogData,
         *,
         evaluation_id: str,
         correlation_id: str | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
-        self._ota = ota
+        self._catalog = catalog
         self._evaluation_id = evaluation_id
         self._correlation_id = correlation_id
         self._clock = clock
@@ -103,7 +103,7 @@ class ToolExecutor:
     @property
     def tools(self) -> frozenset[str]:
         """The tools this company can answer."""
-        return self._ota.tools
+        return self._catalog.tools
 
     def tool_specs(self) -> tuple[dict[str, Any], ...]:
         """Only the tools this company can answer are offered to the LLM."""
@@ -155,14 +155,14 @@ class ToolExecutor:
     async def _dispatch(self, name: str, args: BaseModel) -> dict[str, Any]:
         match args:
             case GetProductArgs():
-                return await self._ota.get_product(args.product_id)
+                return await self._catalog.get_product(args.product_id)
             case GetAvailabilityArgs():
                 guests = {k: v for k, v in args.model_dump(exclude_none=True).items() if k in ("adults", "child_ages")}
-                return await self._ota.get_availability(args.product_id, args.arrival, args.departure, **guests)
+                return await self._catalog.get_availability(args.product_id, args.arrival, args.departure, **guests)
             case GetHotelArgs():
-                return await self._ota.get_hotel(args.hotel_id)
+                return await self._catalog.get_hotel(args.hotel_id)
             case GetProcedureArgs():
-                return await self._ota.get_procedure(args.call_type)
+                return await self._catalog.get_procedure(args.call_type)
         raise AssertionError(f"no dispatch for {name}")
 
     def _add(self, **fields: Any) -> ToolRecord:

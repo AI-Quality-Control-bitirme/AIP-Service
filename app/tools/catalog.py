@@ -1,7 +1,8 @@
-"""Read-only data of the online travel agency (OTA) behind the tools (the mock OTA API seam).
+"""Read-only company catalog behind the tools.
 
-`OtaData` is the interface the tool executor depends on. `FixtureOtaData`
-serves it from a catalog JSON file and `HttpOtaData` from the OTA API of the company.
+`CatalogData` is the interface the tool executor depends on. `FixtureCatalogData`
+serves it from a catalog JSON file and `HttpCatalogData` from the company API
+at the addresses the company gave its tools.
 """
 import copy
 import json
@@ -34,7 +35,7 @@ class ProductSummary(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     product_id: str
-    # An agency API on data version v1 does not send these two.
+    # A company API on data version v1 does not send these two.
     hotel_id: str | None = None
     hotel_name: str | None = None
     room_name: str
@@ -42,8 +43,8 @@ class ProductSummary(BaseModel):
 
 
 @runtime_checkable
-class OtaData(Protocol):
-    """Read-only OTA lookups.
+class CatalogData(Protocol):
+    """Read-only company catalog lookups.
 
     Error contract: adapters must raise `ToolError` for unknown IDs and other expected lookup
     failures (HTTP 404 and 422). Any other exception aborts the run; nothing is tried again.
@@ -67,8 +68,8 @@ class OtaData(Protocol):
     async def get_procedure(self, call_type: str) -> dict[str, Any]: ...
 
 
-class FixtureOtaData:
-    """OtaData served from a catalog dict."""
+class FixtureCatalogData:
+    """CatalogData served from a catalog dict."""
 
     def __init__(self, catalog: dict[str, Any]) -> None:
         self._catalog = catalog
@@ -179,14 +180,14 @@ class FixtureOtaData:
         return {"call_type": call_type, "required_steps": copy.deepcopy(procedures[call_type])}
 
 
-def load_fixture(path: Path = CATALOG_FILE) -> FixtureOtaData:
-    return FixtureOtaData(json.loads(path.read_text(encoding="utf-8")))
+def load_fixture(path: Path = CATALOG_FILE) -> FixtureCatalogData:
+    return FixtureCatalogData(json.loads(path.read_text(encoding="utf-8")))
 
 
-class HttpOtaData:
-    """OtaData served by the company's OTA API, at the addresses the company gave its tools.
+class HttpCatalogData:
+    """CatalogData served by the company's API, at the addresses the company gave its tools.
 
-    An address is a template such as `https://ota.example/v1/products/{product_id}`. The part
+    An address is a template such as `https://catalog.example/v1/products/{product_id}`. The part
     before the braces is the list of the products. A company admin types the addresses, so a
     private address is refused unless its `host:port` is in `private_hosts`.
     """
@@ -215,10 +216,10 @@ class HttpOtaData:
             if exc.status == 404:
                 raise ToolError(exc.detail or "not found") from None
             if exc.status == 422:
-                raise ToolError(exc.detail or "the OTA API refused the input") from None
-            raise RuntimeError(f"OTA API HTTP {exc.status}") from None
+                raise ToolError(exc.detail or "the company API refused the input") from None
+            raise RuntimeError(f"company API HTTP {exc.status}") from None
         except HttpUnavailableError as exc:
-            raise RuntimeError(f"OTA API unavailable: {exc}") from None
+            raise RuntimeError(f"company API unavailable: {exc}") from None
         self._check_version(body.pop("data_version", None))
         return body
 
@@ -230,7 +231,7 @@ class HttpOtaData:
             self.catalog_version = str(version)
         elif self.catalog_version != str(version):
             raise RuntimeError(
-                f"OTA data changed during the evaluation: {self.catalog_version!r}, then {str(version)!r}"
+                f"company data changed during the evaluation: {self.catalog_version!r}, then {str(version)!r}"
             )
 
     async def _call(self, tool: str, value: str, query: str = "") -> dict[str, Any]:

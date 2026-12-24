@@ -1,6 +1,6 @@
-"""Argument models and declarations of the OTA tools.
+"""Argument models and declarations of the company catalog tools.
 
-The models are the only gate between LLM-produced arguments and `OtaData`:
+The models are the only gate between LLM-produced arguments and `CatalogData`:
 a call is dispatched only if its arguments validate here. The declarations
 (`tool_specs`) are what the LLM is told about the tools.
 """
@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_NIGHTS = 30
 _DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
-# Catalog-style ids only: free text from the LLM must never reach the OTA or the log.
+# Catalog-style ids only: free text from the LLM must never reach the company API or the log.
 _ID_PATTERN = r"^[A-Z0-9]+(-[A-Z0-9]+)*$"
 
 
