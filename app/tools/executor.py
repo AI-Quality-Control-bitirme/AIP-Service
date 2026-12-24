@@ -130,7 +130,7 @@ class ToolExecutor:
         except ValidationError as exc:
             return self.reject(name, args, caller, "invalid_args", _validation_message(name, exc))
 
-        clean_args = validated.model_dump(mode="json")
+        clean_args = validated.model_dump(mode="json", exclude_none=True)
         start = self._clock()
         try:
             data = await self._dispatch(name, validated)
@@ -157,7 +157,8 @@ class ToolExecutor:
             case GetProductArgs():
                 return await self._ota.get_product(args.product_id)
             case GetAvailabilityArgs():
-                return await self._ota.get_availability(args.product_id, args.arrival, args.departure)
+                guests = {k: v for k, v in args.model_dump(exclude_none=True).items() if k in ("adults", "child_ages")}
+                return await self._ota.get_availability(args.product_id, args.arrival, args.departure, **guests)
             case GetHotelArgs():
                 return await self._ota.get_hotel(args.hotel_id)
             case GetProcedureArgs():

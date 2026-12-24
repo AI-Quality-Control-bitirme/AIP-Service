@@ -111,6 +111,8 @@ class SpecialistAgent:
             input_tokens=response.input_tokens,
             output_tokens=response.output_tokens,
             raw_text=response.text,
+            system_prompt=self.build_system(),
+            user_prompt=prompt,
         )
         logger.info(
             "agent evaluation agent=%s provider=%s model=%s criteria=%d flagged=%d",
@@ -129,6 +131,8 @@ class SpecialistAgent:
             input_tokens=0,
             output_tokens=0,
             raw_text="",
+            system_prompt=self.build_system(),
+            user_prompt="",
         )
         logger.info("agent skipped agent=%s reason=no_company_data criteria=%d", self._agent, len(result.criteria))
         return result

@@ -263,3 +263,11 @@ async def test_an_api_without_a_version_is_not_checked():
         await ota.list_products()
         await ota.get_product("DLX-NRF")
     assert ota.catalog_version == "unknown"
+
+
+async def test_http_ota_sends_each_child_age():
+    with http_server(lambda path, headers: (200, {})) as (url, requests):
+        await http_ota(url).get_availability(
+            "1001", date(2027, 1, 1), date(2027, 1, 2), adults=2, child_ages=[0, 8]
+        )
+    assert requests[0][0].endswith("&adults=2&child_ages=0&child_ages=8")

@@ -50,6 +50,8 @@ class AgentResult(BaseModel):
     # The answer as received, so flagged criteria can be inspected and analyst
     # corrections stay separate from the original AI output.
     raw_text: str
+    system_prompt: str = ""
+    user_prompt: str = ""
 
     @property
     def flagged(self) -> bool:

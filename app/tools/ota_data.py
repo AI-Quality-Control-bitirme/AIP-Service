@@ -58,7 +58,8 @@ class OtaData(Protocol):
     async def get_product(self, product_id: str) -> dict[str, Any]: ...
 
     async def get_availability(
-        self, product_id: str, arrival: date, departure: date
+        self, product_id: str, arrival: date, departure: date, *, adults: int | None = None,
+        child_ages: list[int] | None = None,
     ) -> dict[str, Any]: ...
 
     async def get_hotel(self, hotel_id: str) -> dict[str, Any]: ...
@@ -126,7 +127,8 @@ class FixtureOtaData:
         }
 
     async def get_availability(
-        self, product_id: str, arrival: date, departure: date
+        self, product_id: str, arrival: date, departure: date, *, adults: int | None = None,
+        child_ages: list[int] | None = None,
     ) -> dict[str, Any]:
         # Date order and the night limit are checked by the tool argument model.
         _, _, room, plan = self._lookup(product_id)
@@ -249,9 +251,13 @@ class HttpOtaData:
         return await self._call("get_product", product_id)
 
     async def get_availability(
-        self, product_id: str, arrival: date, departure: date
+        self, product_id: str, arrival: date, departure: date, *, adults: int | None = None,
+        child_ages: list[int] | None = None,
     ) -> dict[str, Any]:
-        query = urlencode({"arrival_date": arrival.isoformat(), "departure_date": departure.isoformat()})
+        params: dict[str, Any] = {"arrival_date": arrival.isoformat(), "departure_date": departure.isoformat()}
+        if adults:
+            params.update(adults=adults, child_ages=child_ages or [])
+        query = urlencode(params, doseq=True)
         return await self._call("get_availability", product_id, query)
 
     async def get_hotel(self, hotel_id: str) -> dict[str, Any]:

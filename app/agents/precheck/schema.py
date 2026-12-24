@@ -35,6 +35,8 @@ class Stay(BaseModel):
 
     arrival_date: date | None
     departure_date: date | None
+    adults: int | None = None
+    child_ages: list[int] | None = None
 
 
 class TranscriptCorrection(BaseModel):
@@ -92,8 +94,10 @@ def precheck_output_schema(product_ids: Sequence[str]) -> dict[str, Any]:
                 "properties": {
                     "arrival_date": _nullable({"type": "string"}),
                     "departure_date": _nullable({"type": "string"}),
+                    "adults": _nullable({"type": "integer"}),
+                    "child_ages": _nullable({"type": "array", "items": {"type": "integer"}}),
                 },
-                "required": ["arrival_date", "departure_date"],
+                "required": ["arrival_date", "departure_date", "adults", "child_ages"],
             },
             "customer_errors": {
                 "type": "array",
