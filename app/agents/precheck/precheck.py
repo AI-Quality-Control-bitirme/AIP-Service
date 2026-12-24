@@ -44,6 +44,7 @@ class PrecheckResult(BaseModel):
     correlation_id: str | None
     ivr_segment_ids: tuple[str, ...] = ()
     call_type: str | None
+    detected_call_type: str | None = None  # what the AI found, also when a person selected another type
     call_type_evidence_segment_ids: tuple[str, ...]
     products: tuple[ProductMatch, ...]
     stay: Stay
@@ -134,8 +135,13 @@ class Precheck:
         call_date: date | None = None,
         correlation_id: str | None = None,
         product_id: str | None = None,
+        call_type: str | None = None,
     ) -> PrecheckResult:
-        """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected."""
+        """One run. LLMError propagates unchanged; PrecheckOutputError means the answer was rejected.
+
+        `call_type`: the type a person selected. It replaces the answer of the AI, which is kept
+        in `detected_call_type`.
+        """
         catalog = await self._catalog.list_products()
         product_ids = frozenset(p.product_id for p in catalog)
         product_info, product_names, uploaded_hotel = await self._uploaded_product(product_id)
@@ -164,6 +170,9 @@ class Precheck:
         except PrecheckOutputError as exc:
             exc.usage = loop.usage  # the rejected answer was still paid for (AC14)
             raise
+        detected_call_type = extraction.call_type
+        if call_type is not None:
+            extraction = extraction.model_copy(update={"call_type": call_type})
         extraction, uploaded_flags = _with_uploaded_product(extraction, product_id, product_ids)
         names = known_names(self._catalog.company_name, catalog, product_names)
         uploaded_hotels = ({"hotel_name": uploaded_hotel},) if uploaded_hotel else ()
@@ -187,6 +196,7 @@ class Precheck:
             evaluation_id=evaluation_id,
             correlation_id=correlation_id,
             call_type=extraction.call_type,
+            detected_call_type=detected_call_type,
             call_type_evidence_segment_ids=extraction.call_type_evidence_segment_ids,
             products=extraction.products,
             stay=extraction.stay,

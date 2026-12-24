@@ -13,6 +13,7 @@ from app.agents.result import AgentResult
 from app.aggregation import AggregateResponse, aggregate_agent_results
 from app.companies import CompanyProfile
 from app.config import Settings
+from app.evaluation.review import missing_company_data, review_reasons
 from app.llm.client import LLMClient
 from app.llm.errors import LLMError
 from app.tools.catalog import HttpCatalogData
@@ -120,6 +121,7 @@ async def evaluate_call(
     correlation_id: str | None = None,
     call_date: date | None = None,
     product_id: str | None = None,
+    call_type: str | None = None,
 ) -> dict:
     """Uses one profile from start to end, so an edit made during the run cannot mix two versions."""
     catalog = HttpCatalogData(
@@ -131,7 +133,8 @@ async def evaluate_call(
     precheck = Precheck(llm, catalog, profile.rules, max_tool_rounds=settings.precheck_max_tool_rounds)
     try:
         checked = await precheck.run(
-            transcript, call_date=call_date, correlation_id=correlation_id, product_id=product_id
+            transcript, call_date=call_date, correlation_id=correlation_id, product_id=product_id,
+            call_type=call_type,
         )
     except (PrecheckOutputError, LLMError, AgentError) as exc:
         raise RuntimeError(f"precheck failed: {exc}") from exc
@@ -142,17 +145,21 @@ async def evaluate_call(
     tool_calls = [record.model_dump(mode="json") for record in checked.tool_calls]
     corrections = [item.model_dump(mode="json") for item in checked.transcript_corrections]
     traces = [_precheck_trace(checked, tool_calls)]
-    if not live:
+    if not live or checked.call_type is None:
+        # Not an error: the draft has no score, and no specialist agent runs.
         return {
             "config_version": profile.config_version, "customer_errors": [],
-            "call_id": call_id, "call_type": None, "ivr_segment_ids": list(checked.ivr_segment_ids),
-            "overall_score": None, "review_required": True, "agents": [],
+            "call_id": call_id, "call_type": None, "detected_call_type": checked.detected_call_type,
+            "ivr_segment_ids": list(checked.ivr_segment_ids),
+            "overall_score": None, "coverage": None, "review_required": True,
+            "review_reasons": [{"code": "call_type_not_identified" if live else "only_announcements"}],
+            "failed_agents": [], "agents": [],
             "tool_calls": tool_calls,
             "transcript_corrections": corrections,
             "agent_traces": traces,
         }
     transcript = Transcript(call_id=transcript.call_id, segments=live)
-    call_type = checked.call_type or "enquiry"
+    call_type = checked.call_type
     selected = profile.agents_for(call_type)
     context = AgentContext.from_precheck(checked)
     outcomes = await asyncio.gather(*[
@@ -196,6 +203,7 @@ async def evaluate_call(
     scored: AggregateResponse = aggregate_agent_results(
         call_id, results, profile.rubric, selected_agents=selected
     )
+    reasons = review_reasons(scored, failed, missing_company_data(context, profile, selected))
     names = {
         criterion.criterion_id: criterion.name
         for agent in profile.rubric.agents.values()
@@ -204,10 +212,13 @@ async def evaluate_call(
     return {
         "call_id": call_id,
         "call_type": call_type,
+        "detected_call_type": checked.detected_call_type,
         "config_version": profile.config_version,
         "ivr_segment_ids": list(checked.ivr_segment_ids),
         "overall_score": scored.overall_score,
-        "review_required": scored.review_required or bool(failed),
+        "coverage": scored.coverage,
+        "review_required": bool(reasons),
+        "review_reasons": reasons,
         # Agents that gave no answer. The score is computed without them, so a person must know.
         "failed_agents": failed,
         "customer_errors": [error.model_dump(mode="json") for error in checked.customer_errors],

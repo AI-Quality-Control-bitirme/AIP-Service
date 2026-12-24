@@ -129,8 +129,8 @@ def test_progress_shows_the_rate_limit_wait_only_while_it_lasts(monkeypatch):
     assert api.get("/evaluations/C1/progress").json() == idle
 
 
-@pytest.mark.parametrize(("sent", "used"), [({"call_date": "2026-12-01"}, date(2026, 12, 1)), ({"call_date": None}, None), ({}, None)])
-def test_the_call_date_reaches_the_evaluation(monkeypatch, sent, used):
+def post_evaluation(monkeypatch, **sent):
+    """The answer, and what the endpoint gave to the evaluation."""
     from app.api import evaluations
     from app.config import Settings
     from tests.evaluation.test_run import TRANSCRIPT
@@ -145,5 +145,24 @@ def test_the_call_date_reaches_the_evaluation(monkeypatch, sent, used):
     monkeypatch.setattr(evaluations, "get_settings", lambda: Settings(_env_file=None, llm_provider="gemini", gemini_api_key="x"))
 
     body = {"company_id": "c1", "transcript": TRANSCRIPT.model_dump(mode="json"), **sent}
-    assert client(lambda _: profile()).post("/evaluations/C1", json=body).status_code == 200
+    return client(lambda _: profile()).post("/evaluations/C1", json=body), seen
+
+
+@pytest.mark.parametrize(("sent", "used"), [({"call_date": "2026-12-01"}, date(2026, 12, 1)), ({"call_date": None}, None), ({}, None)])
+def test_the_call_date_reaches_the_evaluation(monkeypatch, sent, used):
+    response, seen = post_evaluation(monkeypatch, **sent)
+    assert response.status_code == 200
     assert seen["call_date"] == used
+
+
+@pytest.mark.parametrize(("sent", "used"), [({"call_type": "cancellation"}, "cancellation"), ({"call_type": None}, None), ({}, None)])
+def test_the_selected_call_type_reaches_the_evaluation(monkeypatch, sent, used):
+    response, seen = post_evaluation(monkeypatch, **sent)
+    assert response.status_code == 200
+    assert seen["call_type"] == used
+
+
+def test_an_unknown_call_type_is_refused(monkeypatch):
+    response, seen = post_evaluation(monkeypatch, call_type="wrong_number")
+    assert response.status_code == 422
+    assert seen == {}

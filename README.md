@@ -2,7 +2,11 @@
 
 The AI Evaluation Service (Epic E2 in the Statement of Work) evaluates recorded Turkish customer service calls after the transcript is ready. It contains the precheck agent, the tool execution layer for the company catalog API, the specialist agents, a final check agent, JSON schema validation and scoring. The agents are modules inside this service, not separate services.
 
-Admin-Backend starts an evaluation with `POST /evaluations/{call_id}`. The answer is a draft; nothing is stored here. `failed_agents` names the agents that gave no result; the score is computed without them. While an evaluation runs, `GET /evaluations/{call_id}/progress` says whether it waits for the rate limit of the LLM provider.
+Admin-Backend starts an evaluation with `POST /evaluations/{call_id}`. The answer is a draft; nothing is stored here. `failed_agents` names the agents that gave no result; the score is computed without them. `coverage` is the share of the criterion weights that was assessed, and `review_reasons` says why a person must check the draft (`review_required`): the codes are in [app/evaluation/review.py](app/evaluation/review.py) and [app/evaluation/run.py](app/evaluation/run.py).
+
+If the precheck finds no call type, no specialist agent runs and the draft has no score. This is not an error. Admin-Backend can then send the type a person selected as `call_type`; the answer keeps what the AI found in `detected_call_type`.
+
+While an evaluation runs, `GET /evaluations/{call_id}/progress` says whether it waits for the rate limit of the LLM provider.
 
 ## Requirements
 
