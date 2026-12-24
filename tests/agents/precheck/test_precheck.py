@@ -289,5 +289,6 @@ async def test_ivr_only_needs_review_without_specialists(transcript, monkeypatch
         llm=LLMClient(FakeProvider([reply]), timeout_s=5, max_retries=0), settings=Settings(),
     )
     assert result["review_required"] and result["overall_score"] is None
+    assert result["review_reasons"] == [{"code": "only_announcements"}]
     assert result["agents"] == []
     assert set(result["ivr_segment_ids"]) == transcript.segment_ids

@@ -24,6 +24,7 @@ from app.companies import (
     UnknownCompanyError,
     fetch_profile,
 )
+from app.companies.profile import CallType
 from app.config import get_settings
 from app.evaluation import RateLimitWaits, evaluate_call
 from app.llm.factory import build_llm_client
@@ -42,6 +43,8 @@ class EvaluateBody(BaseModel):
     product_id: str | None = Field(default=None, min_length=1, max_length=32)
     # The day of the call, for dates the customer does not say in full.
     call_date: date | None = None
+    # The type a person selected, when the AI could not find it (UC06).
+    call_type: CallType | None = None
     transcript: Transcript
 
 
@@ -112,6 +115,7 @@ async def evaluate_uploaded_call(
                 correlation_id=body.correlation_id,
                 product_id=body.product_id.upper() if body.product_id else None,
                 call_date=body.call_date,
+                call_type=body.call_type,
             )
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -73,7 +73,7 @@ def request_for(provider, agent):
 
 async def run(
     data, precheck, *answers, tools=("get_product", "get_availability", "get_hotel", "get_procedure"),
-    api=sample_ota_api, fail=None, final=FINAL, delay_s=0.0, **settings,
+    api=sample_ota_api, fail=None, final=FINAL, delay_s=0.0, call_type=None, **settings,
 ):
     """`tools`: the ones the company gave an address for."""
     by_agent = agent_answers(*answers, final=final)
@@ -88,6 +88,7 @@ async def run(
             transcript=TRANSCRIPT,
             llm=LLMClient(provider, timeout_s=5),
             correlation_id="corr-1",
+            call_type=call_type,
             settings=Settings(
                 _env_file=None, precheck_max_tool_rounds=0,
                 tool_private_hosts=f"other:1, {url.removeprefix('http://')}", **settings,
