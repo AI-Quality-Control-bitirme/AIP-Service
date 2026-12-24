@@ -54,6 +54,8 @@ def close_enough(heard: str, name: str) -> bool:
         return True
     if left[0] != right[0] or abs(len(left) - len(right)) > 2:
         return False
+    if len(right) <= 4:  # one letter makes another word: "eee" is not "Ege"
+        return False
     distance = levenshtein(left, right)
     longest = max(len(left), len(right))
     if longest <= 8:
@@ -98,6 +100,7 @@ def with_aliases(names: Sequence[str]) -> tuple[str, ...]:
 
 
 _HOTEL_MARKERS = frozenset({"termal", "thermal", "otel", "hotel", "resort", "spa"})
+_NON_LATIN = re.compile(r"[^\W\d_A-Za-z\u00C0-\u024F]")
 
 
 def catalog_hotel_names(*groups: Iterable[object]) -> tuple[str, ...]:
@@ -136,12 +139,17 @@ def _hotels_for_markers(text: str, hotel_names: Sequence[str]) -> tuple[str, ...
     return tuple(hits)
 
 
-def restore_garbled_hotel(text: str, hotel_names: Sequence[str]) -> str:
-    """Replace a nonsense hotel greeting with the one catalog hotel its words identify.
+def restore_garbled_hotel(text: str, hotel_names: Sequence[str], proposed: str = "") -> str:
+    """Replace a garbled hotel name with the one catalog hotel its words identify.
 
     "Tatрезерв Thermal & Cafe, Fevziye." becomes "Hattuşa Termal, Fevziye." when
     Hattuşa Termal is the only catalog hotel that contains Termal. A different
-    uploaded product does not override that. Ordinary sentences stay untouched.
+    uploaded product does not override that.
+
+    A hotel word alone proves nothing: "Maalesef termal otelimiz dolu" is an
+    ordinary sentence. The replaced words must start with a word that has a
+    non-Latin letter, or `proposed` (the LLM's text) must make this same
+    replacement. Words before a comma or a full stop are never replaced.
     """
     if not hotel_names or not _looks_like_hotel_greeting(text):
         return text
@@ -160,15 +168,22 @@ def restore_garbled_hotel(text: str, hotel_names: Sequence[str]) -> str:
         return text
     if end_index + 1 < len(tokens) and fold(tokens[end_index + 1].group()) == "cafe":
         end_index += 1
-    start, end = tokens[0].start(), tokens[end_index].end()
-    return text[:start] + hits[0] + text[end:]
+    end = tokens[end_index].end()
+    for word in re.finditer(r"\w+", text[:tokens[end_index].start()]):
+        if re.search(r"[,.;:!?]", text[word.start():end]):
+            continue
+        restored = text[:word.start()] + hits[0] + text[end:]
+        if _NON_LATIN.search(word.group()) or _tokens(restored) == _tokens(proposed):
+            return restored
+    return text
 
 
 def names_from_product(data: dict | None) -> tuple[str, ...]:
+    """Proper names only. The view and the rate plan are ordinary words ("iadesi" is not "İadesiz")."""
     if not data:
         return ()
     names: list[str] = []
-    for key in ("hotel_name", "room_name", "region", "view", "rate_plan_name"):
+    for key in ("hotel_name", "room_name", "region"):
         value = data.get(key)
         if isinstance(value, str):
             cleaned = value.strip()
@@ -320,16 +335,9 @@ def _restored_catalog_name(original: str, corrected: str, names: Sequence[str]) 
     return False
 
 
-def _keeps_catalog_spelling(
-    original: str,
-    corrected: str,
-    names: Sequence[str],
-    hotel_names: Sequence[str] = (),
-) -> bool:
+def _keeps_catalog_spelling(original: str, corrected: str, names: Sequence[str]) -> bool:
     if corrected == original or _suffix_only_change(original, corrected):
         return False
-    if restore_garbled_hotel(original, hotel_names) == corrected:
-        return True
     if _restored_catalog_name(original, corrected, names):
         return True
     repaired = repair_known_names(original, names)
@@ -354,12 +362,15 @@ def merge_corrections(
         original = segment.text
         local = repair_known_names(original, names)
         llm = repair_known_names(proposed_text.get(segment.segment_id, original), names)
+        restored = local
         if segment.speaker == "representative":
-            local = restore_garbled_hotel(local, hotels)
-            llm = restore_garbled_hotel(llm, hotels)
-        chosen = llm if _lost_count(original, llm) <= _lost_count(original, local) else local
-        if not _keeps_catalog_spelling(original, chosen, names, hotels):
-            chosen = local if _keeps_catalog_spelling(original, local, names, hotels) else original
+            restored = restore_garbled_hotel(local, hotels, proposed=llm)
+        if restored != local:
+            chosen = restored
+        else:
+            chosen = llm if _lost_count(original, llm) <= _lost_count(original, local) else local
+            if not _keeps_catalog_spelling(original, chosen, names):
+                chosen = local if _keeps_catalog_spelling(original, local, names) else original
         if chosen != original:
             corrections.append(TranscriptCorrection(
                 segment_id=segment.segment_id, original=original, text=chosen,
