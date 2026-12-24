@@ -11,7 +11,13 @@ from pathlib import Path
 from app.agents.context import AgentContext
 from app.agents.errors import AgentOutputError
 from app.agents.precheck.schema import CustomerError
-from app.agents.prompts import format_context, format_customer_errors, format_transcript
+from app.agents.prompts import (
+    COMMON_RULES,
+    format_context,
+    format_criteria,
+    format_customer_errors,
+    format_transcript,
+)
 from app.agents.result import AgentResult, CriterionResult
 from app.agents.rubric import Rubric
 from app.agents.transcript import Transcript
@@ -25,7 +31,7 @@ PROMPT_FILE = Path(__file__).parent / "prompts" / "final_check.md"
 
 
 def output_schema(agent_criteria: dict[str, tuple[str, ...]]) -> dict:
-    """Shape only. Unknown agents and incomplete criteria are rejected after the answer."""
+    """Shape only. Unknown agents are rejected after the answer; omitted criteria stay as scored."""
     return {
         "type": "object",
         "properties": {
@@ -87,15 +93,34 @@ class FinalCheckResult:
 
 
 class FinalCheckAgent:
-    def __init__(self, rubric: Rubric, llm: LLMClient, *, prompt_path: Path = PROMPT_FILE) -> None:
+    def __init__(
+        self,
+        rubric: Rubric,
+        llm: LLMClient,
+        *,
+        prompt_path: Path = PROMPT_FILE,
+        company_rules: str = "",
+    ) -> None:
         self._rubric = rubric
         self._llm = llm
+        self._company_rules = company_rules.strip()
         self._template = prompt_path.read_text(encoding="utf-8").strip()
-        digest = hashlib.sha256(self._template.encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(
+            "\n".join((self._template, COMMON_RULES, self._company_rules)).encode("utf-8")
+        ).hexdigest()
         self.prompt_version = f"{AGENT}@{digest[:12]}"
 
-    def build_system(self) -> str:
-        return self._template
+    def build_system(self, results: Sequence[AgentResult] = ()) -> str:
+        names = [result.agent for result in results] or list(self._rubric.agents)
+        parts = [self._template]
+        for name in names:
+            agent = self._rubric.agents.get(name)
+            if agent is not None:
+                parts.append(f"## Criteria: {name}\n" + format_criteria(agent))
+        parts.append(COMMON_RULES)
+        if self._company_rules:
+            parts.append(self._company_rules)
+        return "\n\n".join(parts)
 
     def build_prompt(
         self,
@@ -127,7 +152,7 @@ class FinalCheckAgent:
         context: AgentContext | None = None,
         customer_errors: Sequence[CustomerError] = (),
     ) -> FinalCheckResult:
-        system = self.build_system()
+        system = self.build_system(results)
         prompt = self.build_prompt(transcript, results, context, customer_errors)
         criteria_by_agent = {
             result.agent: self._rubric.agents[result.agent].criterion_ids for result in results
@@ -194,11 +219,8 @@ def apply_revisions(
         if name in seen:
             raise AgentOutputError(f"duplicate result for agent {name!r}")
         seen.add(name)
-        updates[name] = validate_output(
-            json.dumps({"agent": name, "criteria": item.get("criteria")}),
-            name,
-            rubric.agents[name].criterion_ids,
-            segment_ids,
+        updates[name] = _merge_criteria(
+            known[name], item.get("criteria"), rubric.agents[name].criterion_ids, segment_ids,
         )
 
     revised = []
@@ -206,3 +228,57 @@ def apply_revisions(
         criteria = updates.get(result.agent)
         revised.append(result if criteria is None else result.model_copy(update={"criteria": criteria}))
     return tuple(revised)
+
+
+def _merge_criteria(
+    original: AgentResult,
+    incoming: object,
+    criterion_ids: tuple[str, ...],
+    segment_ids: set[str] | frozenset[str],
+) -> tuple[CriterionResult, ...]:
+    """Keep specialist criteria the final check did not rewrite.
+
+    The prompt asks only for changed criteria. The specialist validator still
+    expects one row per rubric criterion, so omitted rows are filled from the
+    original result before that check runs.
+    """
+    if not isinstance(incoming, list):
+        raise AgentOutputError("criteria must be a list")
+    merged = {
+        criterion.criterion_id: {
+            "criterion_id": criterion.criterion_id,
+            "score": criterion.score,
+            "reason": criterion.reason,
+            "evidence_segment_ids": list(criterion.evidence_segment_ids),
+            "customer_error_only": criterion.customer_error_only,
+        }
+        for criterion in original.criteria
+    }
+    seen: set[str] = set()
+    expected = set(criterion_ids)
+    unexpected = 0
+    for index, item in enumerate(incoming):
+        if not isinstance(item, dict) or not isinstance(item.get("criterion_id"), str):
+            raise AgentOutputError(f"criteria[{index}] must be an object with a string criterion_id")
+        criterion_id = item["criterion_id"]
+        if criterion_id in seen:
+            raise AgentOutputError(f"duplicate criteria: {criterion_id}")
+        seen.add(criterion_id)
+        if criterion_id not in expected:
+            unexpected += 1
+            continue
+        merged[criterion_id] = {
+            "criterion_id": criterion_id,
+            "score": item.get("score"),
+            "reason": item.get("reason"),
+            "evidence_segment_ids": item.get("evidence_segment_ids"),
+            "customer_error_only": item.get("customer_error_only", False),
+        }
+    if unexpected:
+        logger.warning("final check ignored unknown criteria count=%d agent=%s", unexpected, original.agent)
+    return validate_output(
+        json.dumps({"agent": original.agent, "criteria": [merged[cid] for cid in criterion_ids if cid in merged]}),
+        original.agent,
+        criterion_ids,
+        segment_ids,
+    )
