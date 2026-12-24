@@ -66,3 +66,7 @@ def test_a_correlation_id_that_is_not_a_uuid_is_not_copied_to_the_log(caplog):
         client().post(ENDPOINTS[0], headers={"X-Correlation-ID": "Ayse 0532"}, json={})
     assert "Ayse" not in caplog.text
     assert "correlation_id=-" in caplog.text
+
+
+def test_progress_needs_the_token():
+    assert client().get("/evaluations/C1/progress").status_code == 401

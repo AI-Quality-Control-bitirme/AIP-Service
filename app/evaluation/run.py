@@ -81,6 +81,7 @@ async def evaluate_call(
     selected = profile.agents_for(call_type)
     context = AgentContext.from_precheck(checked)
     results = []
+    failed: list[str] = []
     for agent_name in selected:
         agent = SpecialistAgent(agent_name, profile.rubric, profile.prompts[agent_name], llm)
         tools = profile.tools[agent_name]
@@ -91,6 +92,7 @@ async def evaluate_call(
             ))
         except (AgentOutputError, LLMError) as exc:
             # One failing agent does not throw away the others. Aggregation marks it as not assessed.
+            failed.append(agent_name)
             logger.warning(
                 "agent gave no result agent=%s correlation_id=%s reason=%s: %s",
                 agent_name, correlation_id, type(exc).__name__, exc,
@@ -112,7 +114,9 @@ async def evaluate_call(
         "config_version": profile.config_version,
         "ivr_segment_ids": list(checked.ivr_segment_ids),
         "overall_score": scored.overall_score,
-        "review_required": scored.review_required,
+        "review_required": scored.review_required or bool(failed),
+        # Agents that gave no answer. The score is computed without them, so a person must know.
+        "failed_agents": failed,
         "customer_errors": [error.model_dump(mode="json") for error in checked.customer_errors],
         "tool_calls": tool_calls,
         "transcript_corrections": corrections,

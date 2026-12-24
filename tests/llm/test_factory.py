@@ -31,3 +31,9 @@ def test_gemini_provider_selected(monkeypatch):
     assert client.provider.model == "gemini-x"
     assert client.max_retries == 3
     assert recorded["api_key"] == "test-key"
+
+
+def test_the_rate_limit_budget_comes_from_the_settings():
+    client = build_llm_client(Settings(_env_file=None, llm_rate_limit_wait_s=12))
+
+    assert client.rate_limit_wait_s == 12

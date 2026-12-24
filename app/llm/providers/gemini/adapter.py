@@ -6,13 +6,20 @@ google-genai 3.6.1: with retry_options unset, the SDK still retries once on
 connection errors when aiohttp is installed.
 """
 
+import re
 from typing import Any
 
 import httpx2
 from google import genai
 from google.genai import errors, types
 
-from app.llm.errors import LLMError, LLMPermanentError, LLMTimeoutError, LLMTransientError
+from app.llm.errors import (
+    LLMError,
+    LLMPermanentError,
+    LLMRateLimitError,
+    LLMTimeoutError,
+    LLMTransientError,
+)
 from app.llm.types import AssistantMessage, LLMRequest, ProviderOutput, ToolCall, ToolResultMessage, ToolSpec
 
 # HTTP status codes worth retrying: request timeout, rate limit, server-side failures.
@@ -138,9 +145,24 @@ def _to_llm_error(exc: Exception) -> LLMError:
         return LLMTransientError(f"Gemini connection failed: {type(exc).__name__}")
     assert isinstance(exc, errors.APIError)
     message = f"Gemini {exc.code} {exc.status}: {exc.message}"
+    if exc.code == 429:
+        return LLMRateLimitError(message, retry_after_s=_retry_after_s(exc))
     if exc.code in TRANSIENT_STATUS_CODES:
         return LLMTransientError(message)
     return LLMPermanentError(message)
+
+
+def _retry_after_s(exc: errors.APIError) -> float | None:
+    """The delay from the RetryInfo detail ("52s"), or from the message when the detail is missing."""
+    body = exc.details if isinstance(exc.details, dict) else {}
+    error = body.get("error", body)
+    details = error.get("details") if isinstance(error, dict) else None
+    for detail in details if isinstance(details, list) else []:
+        if isinstance(detail, dict) and str(detail.get("@type", "")).endswith("google.rpc.RetryInfo"):
+            if match := re.fullmatch(r"(\d+(?:\.\d+)?)s", str(detail.get("retryDelay"))):
+                return float(match[1])
+    match = re.search(r"retry in (\d+(?:\.\d+)?)s", exc.message or "")
+    return float(match[1]) if match else None
 
 
 def _finish_reason(response: types.GenerateContentResponse) -> str | None:

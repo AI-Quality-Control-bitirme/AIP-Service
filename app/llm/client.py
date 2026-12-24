@@ -1,7 +1,8 @@
 """LLMClient: the one entry point agents use to call an LLM.
 
 The client owns what is the same for every provider: the timeout, bounded retries
-with exponential backoff (AC13), latency measurement and one log line per call (AC14).
+with exponential backoff (AC13), the waits a rate limit asks for, latency measurement
+and one log line per call (AC14).
 The provider makes a single attempt and raises our own error types.
 """
 
@@ -11,7 +12,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from app.llm.errors import LLMRetriesExhaustedError, LLMTimeoutError, LLMTransientError
+from app.llm.errors import LLMRateLimitError, LLMRetriesExhaustedError, LLMTimeoutError, LLMTransientError
 from app.llm.provider import LLMProvider
 from app.llm.types import LLMRequest, LLMResponse, Message, ToolSpec
 
@@ -27,6 +28,7 @@ class LLMClient:
         *,
         timeout_s: float,
         max_retries: int = MAX_RETRIES_LIMIT,
+        rate_limit_wait_s: float = 0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
@@ -37,6 +39,11 @@ class LLMClient:
         self._provider = provider
         self._timeout_s = timeout_s
         self._max_retries = max_retries
+        # Shared by every request of this client, so one evaluation cannot wait longer than this.
+        self._rate_limit_wait_s = rate_limit_wait_s
+        self._rate_limit_waited_s = 0.0
+        # Told how many seconds a rate limit wait takes, and None when it is over.
+        self.on_rate_limit_wait: Callable[[float | None], None] = lambda _: None
         self._sleep = sleep
         self._clock = clock
 
@@ -51,6 +58,10 @@ class LLMClient:
     @property
     def max_retries(self) -> int:
         return self._max_retries
+
+    @property
+    def rate_limit_wait_s(self) -> float:
+        return self._rate_limit_wait_s
 
     async def generate(
         self, system: str, prompt: str, json_schema: dict[str, Any] | None = None
@@ -84,7 +95,8 @@ class LLMClient:
     async def _send(self, request: LLMRequest) -> LLMResponse:
         name = self._provider.name
 
-        for attempt in range(self._max_retries + 1):
+        attempt = 0
+        while True:
             started = self._clock()
             try:
                 output = await asyncio.wait_for(self._provider.generate(request), self._timeout_s)
@@ -92,6 +104,8 @@ class LLMClient:
                 error: LLMTransientError = LLMTimeoutError(f"no response within {self._timeout_s} s")
             except LLMTransientError as exc:
                 error = exc
+                if await self._wait_for_rate_limit(exc):
+                    continue  # not a failed attempt: the provider told us when to come back
             else:
                 latency_s = max(self._clock() - started, 0.0)
                 # Never log the prompt or system text: transcripts are personal data (AC15).
@@ -124,5 +138,20 @@ class LLMClient:
                 name, attempt + 1, type(error).__name__, delay_s,
             )
             await self._sleep(delay_s)
+            attempt += 1
 
-        raise AssertionError("unreachable")  # the loop always returns or raises
+    async def _wait_for_rate_limit(self, error: LLMTransientError) -> bool:
+        """Wait as long as the provider asks. False when it gave no delay or the budget is too small for it."""
+        if not isinstance(error, LLMRateLimitError) or error.retry_after_s is None:
+            return False
+        delay_s = max(error.retry_after_s, 0) + 1  # one second of margin
+        if self._rate_limit_waited_s + delay_s > self._rate_limit_wait_s:
+            return False
+        self._rate_limit_waited_s += delay_s
+        logger.warning("llm rate limit provider=%s delay_s=%.0f", self._provider.name, delay_s)
+        self.on_rate_limit_wait(delay_s)
+        try:
+            await self._sleep(delay_s)
+        finally:
+            self.on_rate_limit_wait(None)
+        return True

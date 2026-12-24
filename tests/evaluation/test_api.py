@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.api.evaluations import get_profile_loader
@@ -91,3 +93,55 @@ def test_evaluate_reads_the_settings_once_and_returns_their_version(monkeypatch)
     assert response.status_code == 200
     assert response.json()["config_version"] == "draft-0.3"
     assert asked == ["c1"]
+
+
+def test_progress_shows_the_rate_limit_wait_only_while_it_lasts(monkeypatch):
+    from app.api import evaluations
+    from app.config import Settings
+    from app.llm import LLMClient, LLMRateLimitError
+    from app.llm.providers.fake import FakeProvider
+    from tests.evaluation.test_run import COM, PK, TRANSCRIPT, precheck_answer
+
+    api = client(lambda _: build_profile(company_settings(tool_endpoints=tool_endpoints(url))))
+    during = []
+
+    async def sleep(_):
+        during.append(evaluations.get_progress("C1"))
+        during.append(evaluations.get_progress("another-call"))
+
+    provider = FakeProvider([precheck_answer(), LLMRateLimitError("429", retry_after_s=40), COM, PK])
+    monkeypatch.setattr(
+        evaluations, "build_llm_client", lambda _: LLMClient(provider, timeout_s=5, sleep=sleep, rate_limit_wait_s=100)
+    )
+    with http_server(sample_ota_api) as (url, _):
+        settings = Settings(
+            _env_file=None, llm_provider="gemini", gemini_api_key="x", precheck_max_tool_rounds=0,
+            ota_private_hosts=url.removeprefix("http://"),
+        )
+        monkeypatch.setattr(evaluations, "get_settings", lambda: settings)
+        body = {"company_id": "c1", "transcript": TRANSCRIPT.model_dump(mode="json")}
+        assert api.post("/evaluations/C1", json=body).status_code == 200
+
+    idle = {"waiting_for_llm_limit": False, "retry_in_s": None}
+    assert during == [{"waiting_for_llm_limit": True, "retry_in_s": 41}, idle]
+    assert api.get("/evaluations/C1/progress").json() == idle
+
+
+@pytest.mark.parametrize(("sent", "used"), [({"call_date": "2026-12-01"}, date(2026, 12, 1)), ({"call_date": None}, None), ({}, None)])
+def test_the_call_date_reaches_the_evaluation(monkeypatch, sent, used):
+    from app.api import evaluations
+    from app.config import Settings
+    from tests.evaluation.test_run import TRANSCRIPT
+
+    seen = {}
+
+    async def evaluate(**kwargs):
+        seen.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(evaluations, "evaluate_call", evaluate)
+    monkeypatch.setattr(evaluations, "get_settings", lambda: Settings(_env_file=None, llm_provider="gemini", gemini_api_key="x"))
+
+    body = {"company_id": "c1", "transcript": TRANSCRIPT.model_dump(mode="json"), **sent}
+    assert client(lambda _: profile()).post("/evaluations/C1", json=body).status_code == 200
+    assert seen["call_date"] == used

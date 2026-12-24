@@ -1,6 +1,7 @@
 """UC08 draft scoring endpoint, scoped to the call's company."""
 
 from collections.abc import Awaitable, Callable
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Security
@@ -24,11 +25,12 @@ from app.companies import (
     fetch_profile,
 )
 from app.config import get_settings
-from app.evaluation import evaluate_call
+from app.evaluation import RateLimitWaits, evaluate_call
 from app.llm.factory import build_llm_client
 
 # The middleware in auth.py does the check. This only adds the header to the API documentation.
 _documented_token = Security(APIKeyHeader(name=TOKEN_HEADER, auto_error=False))
+waits = RateLimitWaits()
 router = APIRouter(prefix="/evaluations", tags=["evaluations"], dependencies=[_documented_token])
 
 
@@ -38,6 +40,8 @@ class EvaluateBody(BaseModel):
     company_id: str = Field(min_length=1)
     correlation_id: str | None = None
     product_id: str | None = Field(default=None, min_length=1, max_length=32)
+    # The day of the call, for dates the customer does not say in full.
+    call_date: date | None = None
     transcript: Transcript
 
 
@@ -96,19 +100,30 @@ async def evaluate_uploaded_call(
         )
     profile = await load_company_profile(body.company_id, loader)
     try:
-        return await evaluate_call(
-            call_id=call_id,
-            profile=profile,
-            transcript=body.transcript,
-            llm=build_llm_client(settings),
-            settings=settings,
-            correlation_id=body.correlation_id,
-            product_id=body.product_id.upper() if body.product_id else None,
-        )
+        with waits.track(call_id) as report:
+            llm = build_llm_client(settings)
+            llm.on_rate_limit_wait = report
+            return await evaluate_call(
+                call_id=call_id,
+                profile=profile,
+                transcript=body.transcript,
+                llm=llm,
+                settings=settings,
+                correlation_id=body.correlation_id,
+                product_id=body.product_id.upper() if body.product_id else None,
+                call_date=body.call_date,
+            )
     except CompanyConfigError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/{call_id}/progress")
+def get_progress(call_id: str) -> dict:
+    """Whether a running evaluation waits for the rate limit of the LLM provider."""
+    retry_in_s = waits.retry_in_s(call_id)
+    return {"waiting_for_llm_limit": retry_in_s is not None, "retry_in_s": retry_in_s}
 
 
 @router.post("/{call_id}/aggregate", response_model=AggregateResponse)

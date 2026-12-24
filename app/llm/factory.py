@@ -22,4 +22,9 @@ def build_llm_client(settings: Settings) -> LLMClient:
         # Local stub: answers "{}" to every call, so the service runs without a key.
         provider = FakeProvider(default_text="{}")
 
-    return LLMClient(provider, timeout_s=settings.llm_timeout_s, max_retries=settings.llm_max_retries)
+    return LLMClient(
+        provider,
+        timeout_s=settings.llm_timeout_s,
+        max_retries=settings.llm_max_retries,
+        rate_limit_wait_s=settings.llm_rate_limit_wait_s,
+    )

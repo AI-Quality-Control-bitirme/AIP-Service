@@ -3,6 +3,7 @@ import pytest
 from app.llm import (
     LLMClient,
     LLMPermanentError,
+    LLMRateLimitError,
     LLMRetriesExhaustedError,
     LLMTimeoutError,
     LLMTransientError,
@@ -121,3 +122,52 @@ async def test_logs_carry_usage_but_no_prompt_text(caplog):
     assert "retries=1" in caplog.text
     assert "SYSTEM-MARKER" not in caplog.text
     assert "TRANSCRIPT-MARKER" not in caplog.text
+
+
+async def test_rate_limit_waits_as_long_as_the_provider_asks_without_using_a_retry():
+    sleep = SleepRecorder()
+    limited = [LLMRateLimitError("429", retry_after_s=20.5), LLMRateLimitError("429", retry_after_s=30)]
+    client = make_client(FakeProvider([*limited, "ok"]), sleep, max_retries=0, rate_limit_wait_s=100)
+
+    response = await client.generate(system="sys", prompt="prompt")
+
+    assert response.text == "ok"
+    assert sleep.calls == [21.5, 31]
+
+
+async def test_rate_limit_waits_share_one_budget_for_the_whole_evaluation():
+    sleep = SleepRecorder()
+    limited = LLMRateLimitError("429", retry_after_s=59)
+    client = make_client(FakeProvider([limited, "first", limited, limited, limited, limited]), sleep, rate_limit_wait_s=100)
+
+    assert (await client.generate(system="sys", prompt="one")).text == "first"
+    with pytest.raises(LLMRetriesExhaustedError):
+        await client.generate(system="sys", prompt="two")
+
+    # A second minute does not fit in the budget, so the usual short retries are all that is left.
+    assert sleep.calls == [60, 1, 2, 4]
+
+
+async def test_a_rate_limit_without_a_delay_uses_the_usual_retries():
+    sleep = SleepRecorder()
+    client = make_client(FakeProvider([LLMRateLimitError("429"), "ok"]), sleep, rate_limit_wait_s=100)
+
+    assert (await client.generate(system="sys", prompt="prompt")).retries == 1
+    assert sleep.calls == [1]
+
+
+async def test_reports_when_it_waits_for_the_rate_limit():
+    seen = []
+
+    async def sleep(seconds):
+        seen.append(f"sleep {seconds:g}")
+
+    client = LLMClient(
+        FakeProvider([LLMRateLimitError("429", retry_after_s=9), LLMTransientError("503"), "ok"]),
+        timeout_s=5, sleep=sleep, rate_limit_wait_s=100,
+    )
+    client.on_rate_limit_wait = seen.append
+
+    await client.generate(system="sys", prompt="prompt")
+
+    assert seen == [10, "sleep 10", None, "sleep 1"]
