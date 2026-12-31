@@ -58,7 +58,7 @@ Then:
 pytest
 ```
 
-The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total) and run the communication and product knowledge agents once each on a synthetic sample transcript (a few thousand tokens per agent; the product knowledge test builds its company data from the sample OTA catalog, so it makes no precheck call). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
+The default run makes no paid API calls. The integration tests check the Gemini adapter against the real API (a successful JSON call, a rejected key and a network timeout; a few dozen tokens in total), check tool calling (two tests of two or three short calls each), and run the communication and product knowledge agents once each on a synthetic sample transcript (a few thousand tokens per agent; the product knowledge test builds its company data from the sample OTA catalog, so it makes no precheck call). They run only when selected; the tests that need a real key are skipped when `GEMINI_API_KEY` is not set in the environment or `.env`:
 
 ```bash
 pytest -m integration
@@ -71,18 +71,19 @@ pytest -m integration
 | `HOST` | `127.0.0.1` | Address to listen on. Use `0.0.0.0` inside a container. |
 | `PORT` | `8000` | Port to listen on (1–65535). |
 | `LOG_LEVEL` | `info` | `critical`, `error`, `warning`, `info` or `debug`. |
-| `LLM_PROVIDER` | `fake` | `fake` or `gemini`. `fake` needs no key and never calls a paid API, so a fresh checkout and CI cannot spend money by accident. Deployments set `gemini`. |
+| `LLM_PROVIDER` | `fake` | `fake` or `gemini`. `fake` needs no key and never calls a paid API, so a fresh checkout and CI cannot spend money by accident. With `fake`, `POST /evaluations/{call_id}` answers 503; `/health`, the API docs and the aggregate endpoint work. An evaluation needs `gemini`, `GEMINI_API_KEY`, `ADMIN_SERVICE_URL` and `SERVICE_TOKEN`. |
 | `GEMINI_API_KEY` | – | Secret. Required when `LLM_PROVIDER=gemini`; keep it only in `.env`. |
 | `LLM_MODEL` | `gemini-3.5-flash-lite` | Model identifier sent to the provider. |
 | `LLM_TIMEOUT_S` | `30` | Seconds to wait for one response. |
 | `LLM_MAX_RETRIES` | `3` | Retries for temporary failures (timeouts, 429, 5xx), 0–3 (AC13). |
 | `LLM_RATE_LIMIT_WAIT_S` | `100` | Total seconds one evaluation may wait when the provider's rate limit is reached. The service waits as long as the provider asks. Keep it well below `AIP_TIMEOUT_SECONDS` of Admin-Backend (180). |
+| `PRECHECK_MAX_TOOL_ROUNDS` | `3` | Rounds in which the precheck LLM may call company tools, 0–3. `0` = only the lookups made by code. |
 | `ADMIN_SERVICE_URL` | – | Address of Admin-Backend. Needed for an evaluation. |
 | `SERVICE_TOKEN` | – | Secret. The same value as in Admin-Backend. It is sent to Admin-Backend and required on every request to this service. |
 | `TOOL_TIMEOUT_S` | `10` | Seconds to wait for one answer of a company's tool address. `OTA_TIMEOUT_S` is still accepted. |
 | `TOOL_PRIVATE_HOSTS` | – | `host:port` values inside our own network that a company's tool address may use, separated by commas. Every other private address is refused. `OTA_PRIVATE_HOSTS` is still accepted. |
 
-Invalid values stop the service at start-up with a validation error.
+Started with `python -m app`, the service stops at start-up with a validation error when a value is invalid. Started with `uvicorn app.main:app`, it starts, and the error appears as a 500 on the first request that needs the settings.
 
 ## Access
 
@@ -112,7 +113,8 @@ result = await agent.evaluate(Transcript.model_validate(data))
 - **Customer errors:** the precheck lists the customer's own mistakes (`customer_errors`: a description and evidence). Every agent gets the list and must not lower a score because of them. When only the customer's mistake would lower a criterion, the agent returns null with `customer_error_only: true`; a lower score with that flag is removed in code. The criterion then counts in neither the score nor the weights.
 - **Output:** per criterion a 0–5 score or `null`, a reason and evidence segment IDs, plus `rubric_version`, `prompt_version` (agent name and a hash of the prompt, the company rules and the common text), provider, model, tokens and the raw answer. The agent does not compute an overall score.
 - **Validation (AC07):** an answer with the wrong structure (not JSON, wrong agent, missing, extra or repeated criteria) raises `AgentOutputError` and produces no result. A single bad criterion (score outside 0–5 or not an integer, missing reason, missing or unknown evidence) is flagged: it loses its score and lists its `issues`; `result.flagged_criteria` names them.
-- **Adding an agent:** the super admin fills its prompt and criteria in the panel and marks it ready. No Python is needed unless the agent needs its own logic; then subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`.
+- **Changing an agent:** the super admin edits its prompt and criteria in the panel. No Python is needed.
+- **Adding a sixth agent:** its key must be added to `AGENT_KEYS` (`app/agents/precheck/rules.py`) and `AgentKey` (`app/companies/profile.py`), and a migration in Admin-Backend must add it to `catalog_agents`. If it needs its own logic, subclass `SpecialistAgent` and override one step: `build_system()`, `build_prompt(transcript, context=None)` or `parse(text, transcript)`.
 - **Logging:** one line per evaluation with agent, provider, model and the number of flagged criteria. Transcript text, context data, reasons and raw answers are never logged; a rejected answer is logged with a reason that names only rubric criterion IDs.
 
 ## Company settings
@@ -145,7 +147,7 @@ app/
   main.py          FastAPI application factory
   api/health.py    GET /health
   api/auth.py      service token check for every request
-  api/evaluations.py  POST /evaluations/{call_id} and /evaluations/{call_id}/aggregate
+  api/evaluations.py  POST /evaluations/{call_id} and /evaluations/{call_id}/aggregate, GET /evaluations/{call_id}/progress
   aggregation.py   UC08 validation and weighted draft scoring
   llm/             provider-neutral LLM client, errors and fake provider
   llm/providers/gemini/  Gemini adapter (the only user of google-genai)
@@ -158,6 +160,8 @@ app/
 tests/             pytest tests (fixtures/ holds a synthetic sample transcript)
 ```
 
-## Not in this card
+## Not in this service
 
-Final publish/accept storage, analyst edits, historical dashboards, storing usage and cost, versioned OpenAPI contracts, database, job queue and the container image are planned in other cards.
+- **In Admin-Backend:** storing results, analyst edits, publishing, reports and the evaluation queue (SCRUM-102).
+- **In Docker-Compose:** the Dockerfile. SCRUM-78 moves it to this repository.
+- **Not done yet:** the token usage of the precheck and the final check (SCRUM-129), and a versioned OpenAPI contract.
