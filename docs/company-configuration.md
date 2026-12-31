@@ -9,7 +9,7 @@ Admin-Backend owns the settings and AIP-Service reads them through its API (SCRU
 | Agent prompt, shared criteria and weights | Super admin | Ajanlar |
 | The company's own criteria and weights, rules, tools and call types | Company admin | Değerlendirme |
 | Address of each tool in the company's OTA API | Company admin | Değerlendirme |
-| Common rules, output format, precheck prompt | Developers | this repository (`app/agents`) |
+| Common rules, output format, precheck prompt, final check prompt | Developers | this repository (`app/agents`) |
 
 A company inherits the shared agent and stores only its differences, so a correction of the super admin reaches every company.
 
@@ -29,7 +29,7 @@ A company inherits the shared agent and stores only its differences, so a correc
 - An agent sees only the lookups of the tools the company selected for it. Product knowledge without tools is not scored.
 - A tool address is a template with the place of the value in braces: `https://ota.example/v1/products/{product_id}`. A tool has one address in the company. The product list is read from the part before the braces.
 - The tools are `get_product`, `get_availability`, `get_hotel` and `get_procedure`. `get_hotel` (SCRUM-97) returns the facilities on record. It is called once for each hotel of the matched products; the hotel ID comes from the product list.
-- `OTA_TIMEOUT_S` limits each lookup. An unknown ID (404) or a refused input (422) is a failed lookup. A timeout, a connection error, a 5xx or a changed `data_version` stops the evaluation. There are no retries.
+- `TOOL_TIMEOUT_S` limits each lookup. An unknown ID (404) or a refused input (422) is a failed lookup. A timeout, a connection error, a 5xx or a changed `data_version` stops the evaluation. There are no retries.
 - Without an address for a tool, that tool is not offered. There is no fallback to sample data.
-- Company admins type the addresses, so AIP-Service refuses one inside our own network unless `OTA_PRIVATE_HOSTS` names its `host:port`. It also follows no redirects.
+- Company admins type the addresses, so AIP-Service refuses one inside our own network unless `TOOL_PRIVATE_HOSTS` names its `host:port`. It also follows no redirects.
 - The response carries `config_version`, a hash of the settings. Admin-Backend keeps the settings behind each version.
